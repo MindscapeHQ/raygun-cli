@@ -1,3 +1,8 @@
+## 2.1.0
+
+- Add `sourcemap bulk-upload --path=<zip> --url-map=<json>` with input validation,
+  streamed uploads, and nonzero exit status for partial failures.
+
 ## 2.0.4
 
 - chore(deps): update build_runner to 2.16.2 and test to 1.33.0 (#81, #82)

@@ -37,7 +37,7 @@ void main() {
       expect(req.fields['owner'], 'alice');
     });
 
-    test('addFile attaches a file when it exists', () {
+    test('addFile attaches a file when it exists', () async {
       final tempDir = Directory.systemTemp.createTempSync('raygun_api_test_');
       try {
         final filePath = p.join(tempDir.path, 'mapping.txt');
@@ -51,8 +51,11 @@ void main() {
         expect(req.files, hasLength(1));
         expect(req.files.single.field, 'mapping');
         expect(req.files.single.length, 'hello world'.length);
-        // Filename is the basename — last segment after splitting on `/`.
         expect(req.files.single.filename, 'mapping.txt');
+        expect(
+          await req.files.single.finalize().bytesToString(),
+          'hello world',
+        );
       } finally {
         tempDir.deleteSync(recursive: true);
       }

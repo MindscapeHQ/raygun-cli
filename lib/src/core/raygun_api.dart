@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart';
+import 'package:path/path.dart' as p;
 
 class RaygunMultipartRequestBuilder {
   late final MultipartRequest _request;
@@ -23,9 +24,9 @@ class RaygunMultipartRequestBuilder {
     _request.files.add(
       MultipartFile(
         field,
-        file.readAsBytes().asStream(),
+        file.openRead(),
         file.lengthSync(),
-        filename: filePath.split("/").last,
+        filename: p.basename(filePath),
       ),
     );
 
