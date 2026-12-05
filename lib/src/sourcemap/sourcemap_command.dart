@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:raygun_cli/src/config_props.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 import 'package:raygun_cli/src/sourcemap/flutter/sourcemap_flutter.dart';
 import 'package:raygun_cli/src/sourcemap/node/sourcemap_node.dart';
@@ -50,15 +51,23 @@ class SourcemapCommand extends RaygunCommand {
         help: 'Base application URI (e.g. https://localhost:3000/)',
       )
       ..addOption('input-map', abbr: 'i', help: 'Single sourcemap file')
-      ..addOption('src', abbr: 's', help: 'Source files');
+      ..addOption('src', abbr: 's', help: 'Source files')
+      ..addCommand(
+        'bulk-upload',
+        ArgParser()
+          ..addOption('path', help: 'Path to the source maps/source files ZIP')
+          ..addOption(
+            'url-map',
+            help: 'Path to the JSON filename-to-URL array',
+          ),
+      );
   }
 
   /// Executes the sourcemap command and exits with a process status code.
   @override
   void execute(ArgResults command, bool verbose) {
     if (command.wasParsed('help')) {
-      print('Usage: raygun-cli $name (upload|list|delete) <arguments>');
-      print(buildParser().usage);
+      _printUsage(command);
       exit(0);
     }
 
@@ -79,9 +88,45 @@ class SourcemapCommand extends RaygunCommand {
   /// Runs the sourcemap upload workflow and returns whether it succeeded.
   Future<bool> run({required ArgResults command, required bool verbose}) async {
     if (command.wasParsed('help')) {
-      print('Usage: raygun-cli sourcemap <arguments>');
-      print(buildParser().usage);
+      _printUsage(command);
       return false;
+    }
+
+    final bulkCommand = command.command;
+    if (bulkCommand?.name == 'bulk-upload') {
+      if (bulkCommand!.rest.isNotEmpty) {
+        print('Error: bulk-upload does not accept positional arguments');
+        _printUsage(command);
+        return false;
+      }
+      for (final option in [
+        'platform',
+        'uri',
+        'base-uri',
+        'input-map',
+        'src',
+      ]) {
+        if (command.wasParsed(option)) {
+          print('Error: --$option cannot be used with bulk-upload');
+          return false;
+        }
+      }
+      final path = bulkCommand.option('path');
+      final urlMapPath = bulkCommand.option('url-map');
+      if (path == null ||
+          path.trim().isEmpty ||
+          urlMapPath == null ||
+          urlMapPath.trim().isEmpty) {
+        print('Error: bulk-upload requires --path and --url-map');
+        _printUsage(command);
+        return false;
+      }
+      return api.uploadBulkSourcemaps(
+        appId: ConfigProp.appId.load(command, verbose: verbose),
+        token: ConfigProp.token.load(command, verbose: verbose),
+        path: path,
+        urlMapPath: urlMapPath,
+      );
     }
 
     switch (command.option('platform')) {
@@ -106,6 +151,25 @@ class SourcemapCommand extends RaygunCommand {
       default:
         print('Unsupported platform');
         return false;
+    }
+  }
+
+  void _printUsage(ArgResults command) {
+    final parser = buildParser();
+    if (command.command?.name == 'bulk-upload') {
+      print(
+        'Usage: raygun-cli sourcemap bulk-upload --path=<zip> '
+        '--url-map=<json> [--app-id=<id>] [--token=<token>]',
+      );
+      print(parser.commands['bulk-upload']!.usage);
+      print(
+        'Use --app-id and --token, RAYGUN_APP_ID and RAYGUN_TOKEN, '
+        'or a .env file. The token needs cr.source-maps:write.',
+      );
+    } else {
+      print('Usage: raygun-cli sourcemap [bulk-upload] <arguments>');
+      print(parser.usage);
+      print('Subcommands: bulk-upload (upload a ZIP and JSON URL map)');
     }
   }
 }

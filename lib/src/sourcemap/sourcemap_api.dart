@@ -1,5 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class SourcemapApi {
@@ -9,6 +13,191 @@ class SourcemapApi {
   SourcemapApi.create() : httpClient = http.Client();
 
   final http.Client httpClient;
+
+  /// Uploads a ZIP and JSON URL map, returning false for any partial failure.
+  Future<bool> uploadBulkSourcemaps({
+    required String appId,
+    required String token,
+    required String path,
+    required String urlMapPath,
+  }) async {
+    try {
+      final filenames = _bulkFilenames(path);
+      final urlMap = _readBulkUrlMap(urlMapPath, filenames);
+      final request =
+          RaygunMultipartRequestBuilder(
+                'https://api.raygun.com/v3/applications/$appId/source-maps/bulk',
+                'PUT',
+              )
+              .addBearerToken(token)
+              .addField('urlmap', urlMap)
+              .addFile('file', path)
+              .build();
+      if (request.contentLength > 100000000) {
+        throw const FormatException('Multipart request exceeds 100 MB');
+      }
+
+      print('Uploading ${filenames.length} files from: $path');
+      final response = await httpClient.send(request);
+      final body = await response.stream.bytesToString();
+      if (response.statusCode != 200) {
+        print('Error uploading files. Response code: ${response.statusCode}');
+        print('Response: $body');
+        return false;
+      }
+
+      final result = jsonDecode(body);
+      if (result is! Map<String, dynamic> ||
+          result['sourceMaps'] is! List ||
+          result['failures'] is! List) {
+        throw const FormatException('Invalid bulk upload response');
+      }
+      final uploaded = result['sourceMaps'] as List;
+      final failures = result['failures'] as List;
+      if (uploaded.any((entry) => entry is! Map<String, dynamic>) ||
+          failures.any(
+            (entry) =>
+                entry is! Map<String, dynamic> ||
+                entry['reason'] is! String ||
+                (entry['fileName'] != null && entry['fileName'] is! String),
+          )) {
+        throw const FormatException('Invalid bulk upload response');
+      }
+      print('Uploaded: ${uploaded.length}; failed: ${failures.length}');
+      for (final failure in failures) {
+        print(
+          '${failure['fileName'] ?? '(unspecified file)'}: '
+          '${failure['reason']}',
+        );
+      }
+      return failures.isEmpty;
+    } catch (e) {
+      print('Error uploading source maps in bulk: $e');
+      return false;
+    }
+  }
+
+  Set<String> _bulkFilenames(String path) {
+    final file = File(path);
+    if (!file.existsSync()) {
+      throw FileSystemException('ZIP file not found', path);
+    }
+    if (file.lengthSync() > 100000000) {
+      throw const FormatException('ZIP exceeds the 100 MB request limit');
+    }
+
+    final input = InputFileStream(path);
+    try {
+      final directory = ZipDirectory();
+      final filenames = <String>{};
+      var entries = 0;
+      var totalSize = 0;
+      for (final header in directory.headers(input, verify: true)) {
+        if (++entries > 1000) {
+          throw const FormatException(
+            'ZIP exceeds 1,000 entries (including folders)',
+          );
+        }
+        final name = header.file!.filename.replaceAll('\\', '/');
+        final mode = header.externalFileAttributes >> 16;
+        final isDirectory =
+            name.endsWith('/') ||
+            (header.versionMadeBy >> 8 == 0 &&
+                header.externalFileAttributes & 0x10 != 0) ||
+            (header.versionMadeBy >> 8 == 3 && mode & 0xf000 == 0x4000);
+        if (header.uncompressedSize < 0 || header.uncompressedSize > 65000000) {
+          throw FormatException('ZIP entry exceeds 65 MB: $name');
+        }
+        totalSize += header.uncompressedSize;
+        if (totalSize > 128000000) {
+          throw const FormatException('ZIP exceeds 128 MB uncompressed');
+        }
+        if (header.generalPurposeBitFlag & 1 != 0 ||
+            (header.versionMadeBy >> 8 == 3 && mode & 0xf000 == 0xa000)) {
+          throw FormatException(
+            'Encrypted entries and symbolic links are not supported: $name',
+          );
+        }
+        if (isDirectory) continue;
+        final filename = p.posix.basename(name);
+        if (!filenames.add(filename)) {
+          throw FormatException(
+            'Duplicate ZIP filename (folders are ignored): $filename',
+          );
+        }
+        if (!const [
+          '.map',
+          '.js',
+          '.jsx',
+          '.mjs',
+          '.cjs',
+          '.ts',
+          '.tsx',
+        ].contains(p.posix.extension(filename))) {
+          throw FormatException('Unsupported source map/source file: $name');
+        }
+      }
+      if (directory.filePosition < 0 || filenames.isEmpty) {
+        throw const FormatException(
+          'ZIP is invalid or contains no source maps/source files',
+        );
+      }
+      return filenames;
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  String _readBulkUrlMap(String path, Set<String> filenames) {
+    final file = File(path);
+    if (!file.existsSync()) {
+      throw FileSystemException('URL map file not found', path);
+    }
+    if (file.lengthSync() > 100000000) {
+      throw const FormatException('URL map exceeds the 100 MB request limit');
+    }
+    final entries = jsonDecode(file.readAsStringSync());
+    if (entries is! List || entries.isEmpty) {
+      throw const FormatException('URL map must be a nonempty JSON array');
+    }
+    final mapped = <String>{};
+    for (final entry in entries) {
+      if (entry is! Map<String, dynamic> ||
+          entry['filename'] is! String ||
+          entry['url'] is! String) {
+        throw const FormatException(
+          'Each URL map entry needs filename and url strings',
+        );
+      }
+      final filename = entry['filename'] as String;
+      final url = Uri.tryParse(entry['url'] as String);
+      if (filename.trim().isEmpty ||
+          filename.contains('/') ||
+          filename.contains('\\')) {
+        throw FormatException('URL map filename must be a basename: $filename');
+      }
+      if (url == null ||
+          !['http', 'https'].contains(url.scheme) ||
+          url.host.isEmpty) {
+        throw FormatException(
+          'URL map needs a full HTTP(S) URL for: $filename',
+        );
+      }
+      if (!mapped.add(filename)) {
+        throw FormatException('Duplicate URL map filename: $filename');
+      }
+      if (!filenames.contains(filename)) {
+        throw FormatException('URL map filename not found in ZIP: $filename');
+      }
+    }
+    final missing = filenames.difference(mapped);
+    if (missing.isNotEmpty) {
+      throw FormatException(
+        'ZIP files missing from URL map: ${missing.join(', ')}',
+      );
+    }
+    return jsonEncode(entries);
+  }
 
   /// Uploads a sourcemap file to Raygun.
   /// returns true if the upload was successful.

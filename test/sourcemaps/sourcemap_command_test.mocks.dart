@@ -47,6 +47,24 @@ class MockSourcemapApi extends _i1.Mock implements _i3.SourcemapApi {
           as _i2.Client);
 
   @override
+  _i4.Future<bool> uploadBulkSourcemaps({
+    required String? appId,
+    required String? token,
+    required String? path,
+    required String? urlMapPath,
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(#uploadBulkSourcemaps, [], {
+              #appId: appId,
+              #token: token,
+              #path: path,
+              #urlMapPath: urlMapPath,
+            }),
+            returnValue: _i4.Future<bool>.value(false),
+          )
+          as _i4.Future<bool>);
+
+  @override
   _i4.Future<bool> uploadSourcemap({
     required String? appId,
     required String? token,

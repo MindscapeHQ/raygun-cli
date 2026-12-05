@@ -1,7 +1,7 @@
 name: raygun_cli
 description: A command-line tool for uploading sourcemaps, managing obfuscation symbols, and tracking deployments in Raygun.com
 # Update version in bin/raygun_cli.dart as well
-version: 2.0.4
+version: 2.1.0
 repository: https://github.com/MindscapeHQ/raygun-cli/
 homepage: https://raygun.com
 
@@ -13,6 +13,7 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  archive: ^4.7.1
   args: ^2.6.0
   http: ^1.6.0
   dotenv: ^4.2.0

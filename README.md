@@ -169,6 +169,53 @@ raygun-cli sourcemap --input-map=path/to/map/index.js.map --uri=https://example.
 
 The command can be used to upload any single sourcemap.
 
+##### Bulk source map upload
+
+Upload a ZIP of source maps and source files in one request. Use a personal
+access token with the `cr.source-maps:write` scope.
+
+```bash
+raygun-cli sourcemap bulk-upload \
+  --path=dist/source-maps.zip \
+  --url-map=dist/urlmap.json \
+  --app-id=APP_ID \
+  --token=TOKEN
+```
+
+`--path` is the ZIP file to upload. `--url-map` is a JSON file containing an
+array of filenames and their full hosted HTTP(S) URLs, for example:
+
+```json
+[
+  {"filename": "app.js.map", "url": "https://example.com/assets/app.js.map"},
+  {"filename": "app.js", "url": "https://example.com/assets/app.js"}
+]
+```
+
+You can omit `--app-id` and `--token` when `RAYGUN_APP_ID` and `RAYGUN_TOKEN`
+are set in the environment or a `.env` file. The usual configuration precedence
+applies: CLI argument > environment variable > `.env` file.
+
+- Include only `.map`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, and `.tsx` files.
+  Folders are allowed; encrypted entries and symbolic links are not.
+- Raygun matches files by basename, ignoring ZIP folders. Every file must have
+  exactly one URL map entry using its basename, and every entry must match a
+  file. Duplicate filenames are rejected even when they are in different folders.
+- The limits are 100 MB for the complete multipart request (ZIP, URL map, and
+  multipart overhead), 1,000 ZIP entries including folders, 128 MB uncompressed
+  total, and 65 MB per file. The CLI uses conservative decimal MB limits
+  (1 MB = 1,000,000 bytes) and checks declared ZIP sizes without extracting files.
+- Uploading a file to an existing URL replaces the stored source map/source file.
+- The command prints uploaded and failed counts, followed by each failure's
+  filename and reason. HTTP 200 can still contain partial failures. Exit code
+  `0` means complete success; `2` means an input error, HTTP/network error,
+  invalid response, or any partial failure. Successfully uploaded files are not
+  rolled back when other files fail.
+
+Use `raygun-cli sourcemap bulk-upload --help` for usage. Bulk upload does not
+accept the single-file/Flutter options `--platform`, `--input-map`, `--uri`,
+`--base-uri`, or `--src`. It does not automatically retry or split archives.
+
 ##### Flutter Sourcemaps
 
 To upload Flutter web sourcemaps to [raygun.com](https://raygun.com), navigate to your project root and run the `sourcemap` command and set the `platform` argument (or `-p`) to `flutter`.

@@ -1,6 +1,10 @@
 import 'dart:io';
+
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/config_file.dart';
+import 'package:raygun_cli/src/environment.dart';
 import 'package:raygun_cli/src/sourcemap/sourcemap_api.dart';
 import 'package:raygun_cli/src/sourcemap/sourcemap_command.dart';
 import 'package:test/test.dart';
@@ -12,25 +16,21 @@ void main() {
   group('SourcemapCommand', () {
     late MockSourcemapApi mockApi;
     late SourcemapCommand command;
+    late Directory fixtureDirectory;
     late File testFile;
 
     setUp(() {
       mockApi = MockSourcemapApi();
       command = SourcemapCommand(api: mockApi);
-      // Create a temporary test file
-      testFile = File('test_sourcemap.js.map');
+      fixtureDirectory = Directory.systemTemp.createTempSync(
+        'sourcemap_command_',
+      );
+      testFile = File(p.join(fixtureDirectory.path, 'test_sourcemap.js.map'));
       testFile.writeAsStringSync('{"version": 3, "sources": ["test.js"]}');
     });
 
     tearDown(() {
-      // Clean up the test file after all tests
-      try {
-        if (testFile.existsSync()) {
-          testFile.deleteSync();
-        }
-      } catch (e) {
-        // Ignore if the file cannot be deleted
-      }
+      fixtureDirectory.deleteSync(recursive: true);
     });
 
     group('run', () {
@@ -145,6 +145,206 @@ void main() {
         final result = await command.run(command: results, verbose: false);
 
         expect(result, false);
+      });
+    });
+
+    group('bulk-upload', () {
+      late Directory directory;
+
+      setUp(() {
+        directory = Directory.systemTemp.createTempSync('sourcemap_command_');
+        Environment.setInstance(
+          Environment(
+            raygunAppId: 'env-app',
+            raygunToken: 'env-token',
+            raygunApiKey: null,
+          ),
+        );
+        ConfigFile.setInstance(ConfigFile.empty());
+      });
+
+      tearDown(() {
+        directory.deleteSync(recursive: true);
+        ConfigFile.resetForTest();
+      });
+
+      for (final success in [true, false]) {
+        test(
+          'accepts credentials after subcommand and returns $success',
+          () async {
+            when(
+              mockApi.uploadBulkSourcemaps(
+                appId: 'cli-app',
+                token: 'cli-token',
+                path: 'sources.zip',
+                urlMapPath: 'urlmap.json',
+              ),
+            ).thenAnswer((_) async => success);
+            final results = command.buildParser().parse([
+              'bulk-upload',
+              '--path=sources.zip',
+              '--url-map=urlmap.json',
+              '--app-id=cli-app',
+              '--token=cli-token',
+            ]);
+            expect(
+              await command.run(command: results, verbose: false),
+              success,
+            );
+          },
+        );
+      }
+
+      test('accepts credentials before subcommand', () async {
+        when(
+          mockApi.uploadBulkSourcemaps(
+            appId: 'cli-app',
+            token: 'cli-token',
+            path: 'sources.zip',
+            urlMapPath: 'urlmap.json',
+          ),
+        ).thenAnswer((_) async => true);
+        final results = command.buildParser().parse([
+          '--app-id=cli-app',
+          '--token=cli-token',
+          'bulk-upload',
+          '--path=sources.zip',
+          '--url-map=urlmap.json',
+        ]);
+        expect(await command.run(command: results, verbose: false), isTrue);
+      });
+
+      test('resolves credentials from environment and .env', () async {
+        when(
+          mockApi.uploadBulkSourcemaps(
+            appId: 'env-app',
+            token: 'env-token',
+            path: 'sources.zip',
+            urlMapPath: 'urlmap.json',
+          ),
+        ).thenAnswer((_) async => true);
+        final results = command.buildParser().parse([
+          'bulk-upload',
+          '--path=sources.zip',
+          '--url-map=urlmap.json',
+        ]);
+        expect(await command.run(command: results, verbose: false), isTrue);
+
+        Environment.setInstance(
+          Environment(raygunAppId: null, raygunToken: null, raygunApiKey: null),
+        );
+        File(p.join(directory.path, '.env')).writeAsStringSync(
+          'RAYGUN_APP_ID=file-app\nRAYGUN_TOKEN=file-token\n',
+        );
+        ConfigFile.setInstance(
+          ConfigFile.load(startDir: directory.path, stopDir: directory.path),
+        );
+        when(
+          mockApi.uploadBulkSourcemaps(
+            appId: 'file-app',
+            token: 'file-token',
+            path: 'sources.zip',
+            urlMapPath: 'urlmap.json',
+          ),
+        ).thenAnswer((_) async => true);
+        expect(await command.run(command: results, verbose: false), isTrue);
+      });
+
+      for (final args in [
+        <String>[],
+        ['--path=sources.zip'],
+        ['--url-map=urlmap.json'],
+        ['--path=', '--url-map=urlmap.json'],
+        ['--path=sources.zip', '--url-map= '],
+      ]) {
+        test('rejects missing or blank bulk arguments $args', () async {
+          final results = command.buildParser().parse(['bulk-upload', ...args]);
+          expect(await command.run(command: results, verbose: false), isFalse);
+          verifyZeroInteractions(mockApi);
+        });
+      }
+
+      for (final args in [
+        ['second.zip'],
+        ['dry-run'],
+        ['--', '--dry-run'],
+      ]) {
+        test('rejects unexpected positional arguments $args', () async {
+          when(
+            mockApi.uploadBulkSourcemaps(
+              appId: 'cli-app',
+              token: 'cli-token',
+              path: 'sources.zip',
+              urlMapPath: 'urlmap.json',
+            ),
+          ).thenAnswer((_) async => true);
+          final results = command.buildParser().parse([
+            'bulk-upload',
+            '--path=sources.zip',
+            '--url-map=urlmap.json',
+            '--app-id=cli-app',
+            '--token=cli-token',
+            ...args,
+          ]);
+          expect(await command.run(command: results, verbose: false), isFalse);
+          verifyZeroInteractions(mockApi);
+        });
+      }
+
+      for (final option in [
+        'platform',
+        'uri',
+        'base-uri',
+        'input-map',
+        'src',
+      ]) {
+        test('rejects --$option rather than ignoring it', () async {
+          final results = command.buildParser().parse([
+            'bulk-upload',
+            '--path=sources.zip',
+            '--url-map=urlmap.json',
+            '--$option=value',
+          ]);
+          expect(await command.run(command: results, verbose: false), isFalse);
+          verifyZeroInteractions(mockApi);
+        });
+      }
+
+      test('CLI help exits 0 without credentials or input files', () async {
+        final result = await Process.run(
+          Platform.resolvedExecutable,
+          [
+            'run',
+            p.absolute('bin/raygun_cli.dart'),
+            'sourcemap',
+            'bulk-upload',
+            '--help',
+          ],
+          workingDirectory: directory.path,
+          environment: {},
+          includeParentEnvironment: false,
+        );
+        expect(result.exitCode, 0);
+        expect(result.stdout, contains('sourcemap bulk-upload'));
+        expect(result.stdout, contains('--url-map'));
+        expect(result.stdout, contains('cr.source-maps:write'));
+      });
+
+      test('CLI missing arguments exits 2', () async {
+        final result = await Process.run(
+          Platform.resolvedExecutable,
+          [
+            'run',
+            p.absolute('bin/raygun_cli.dart'),
+            'sourcemap',
+            'bulk-upload',
+          ],
+          workingDirectory: directory.path,
+          environment: {},
+          includeParentEnvironment: false,
+        );
+        expect(result.exitCode, 2);
+        expect(result.stdout, contains('requires --path and --url-map'));
       });
     });
   });
