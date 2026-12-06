@@ -1,13 +1,12 @@
 ## Unreleased
 
-- Fix top-level argument errors returning exit code 0 (success). Unknown commands,
-  unknown options, missing option values, and invalid option values now return
-  exit code 2. Existing command-level failure codes remain unchanged.
-
 ## 2.1.0
 
 - Add `sourcemap bulk-upload --path=<zip> --url-map=<json>` with input validation,
   streamed uploads, and nonzero exit status for partial failures.
+- Fix top-level argument errors returning exit code 0 (success). Unknown commands,
+  unknown options, missing option values, and invalid option values now return
+  exit code 2. Existing command-level failure codes remain unchanged.
 
 ## 2.0.4
 
