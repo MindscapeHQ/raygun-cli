@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:args/args.dart';
 import 'package:raygun_cli/raygun_cli.dart';
 import 'package:raygun_cli/src/config_file.dart';
@@ -109,5 +111,6 @@ void main(List<String> arguments) {
     print('Error: ${e.message}');
     print('');
     printUsage(argParser);
+    exitCode = 2;
   }
 }
