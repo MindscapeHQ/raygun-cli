@@ -96,6 +96,30 @@ Example:
 raygun-cli deployments --help
 ```
 
+#### Exit codes (next major release)
+
+The unreleased exit-code contract applies to every command:
+
+| Code | Meaning | Examples |
+| --- | --- | --- |
+| `0` | Success or informational output | Completed upload, help, version |
+| `1` | Operation failure or unexpected error | Rejected request, network failure, partial bulk upload, malformed server response |
+| `2` | Invalid input or configuration | Missing credentials, unknown option, missing or unreadable input file, invalid ZIP or URL-map JSON |
+
+A missing token returns `2`; a supplied token that Raygun rejects returns `1`.
+Invalid bulk-upload inputs return `2` before a request is sent. A valid request
+with some files rejected by Raygun returns `1`, even if others uploaded successfully.
+
+This is a breaking change from 2.x, where sourcemap and symbols operation failures
+return `2`, and some validation failures in other commands return `1`. Scripts
+that distinguish `1` from `2` must adopt the new meanings when upgrading to the
+next major version. Scripts that treat any nonzero code as failure need no change.
+
+For Dart integrations, `execute()` now returns `Future<bool>` instead of exiting
+the process. Invalid input and missing configuration throw `UsageException`;
+operation failures return `false` or propagate an unexpected exception. The CLI
+entry point alone maps these outcomes to process exit codes.
+
 #### Configuration parameters
 
 All `raygun-cli` commands share the same configuration parameters.
@@ -207,10 +231,11 @@ applies: CLI argument > environment variable > `.env` file.
   (1 MB = 1,000,000 bytes) and checks declared ZIP sizes without extracting files.
 - Uploading a file to an existing URL replaces the stored source map/source file.
 - The command prints uploaded and failed counts, followed by each failure's
-  filename and reason. HTTP 200 can still contain partial failures. Exit code
-  `0` means complete success; `2` means an input error, HTTP/network error,
-  invalid response, or any partial failure. Successfully uploaded files are not
-  rolled back when other files fail.
+  filename and reason. HTTP 200 can still contain partial failures. Under the
+  next-major exit-code contract, `0` means complete success; `1` means an
+  HTTP/network error, invalid response, or any partial failure; and `2` means
+  invalid input or configuration. Successfully uploaded files are not rolled
+  back when other files fail.
 
 Use `raygun-cli sourcemap bulk-upload --help` for usage. Bulk upload does not
 accept the single-file/Flutter options `--platform`, `--input-map`, `--uri`,

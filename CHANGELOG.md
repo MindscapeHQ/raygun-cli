@@ -1,5 +1,14 @@
 ## Unreleased
 
+- BREAKING (next major release): Normalize every command to exit `0` on success
+  or informational output, `1` on operation failures or unexpected errors, and
+  `2` on invalid input or configuration. Partial bulk uploads return `1`.
+  Scripts that distinguish `1` from `2` must update their mappings; zero/nonzero
+  checks remain compatible.
+- BREAKING: Command `execute()` methods now return `Future<bool>` without
+  terminating the process. Invalid local inputs and missing configuration throw
+  `UsageException` instead of returning `false` or calling `exit()`.
+
 ## 2.1.0
 
 - Add `sourcemap bulk-upload --path=<zip> --url-map=<json>` with input validation,

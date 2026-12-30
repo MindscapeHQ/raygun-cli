@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:http/http.dart' as http;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
@@ -17,11 +15,6 @@ class DsymApi {
     required String externalAccessToken,
     required String path,
   }) async {
-    final file = File(path);
-    if (!file.existsSync()) {
-      print('$path: file not found!');
-      return false;
-    }
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(

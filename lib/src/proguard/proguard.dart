@@ -1,5 +1,6 @@
 import 'package:raygun_cli/src/proguard/proguard_api.dart';
 import 'package:args/args.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import '../config_props.dart';
 
 class Proguard {
@@ -10,28 +11,9 @@ class Proguard {
   Proguard({required this.command, required this.verbose, required this.api});
 
   Future<bool> upload() async {
-    if (!command.wasParsed('path')) {
-      print('Error: Missing "--path"');
-      print('  Please provide "--path" via argument');
-      return false;
-    }
-
-    if (!command.wasParsed('version')) {
-      print('Error: Missing "--version"');
-      print('  Please provide "--version" via argument');
-      return false;
-    }
-
-    if (!command.wasParsed('external-access-token')) {
-      print('Error: Missing "--external-access-token"');
-      print('  Please provide "--external-access-token" via argument');
-      return false;
-    }
-
-    final externalAccessToken =
-        command.option('external-access-token') as String;
-    final path = command.option('path') as String;
-    final version = command.option('version') as String;
+    final path = requireOption(command, 'path');
+    final version = requireOption(command, 'version');
+    final externalAccessToken = requireOption(command, 'external-access-token');
     final overwrite = command.wasParsed('overwrite');
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 

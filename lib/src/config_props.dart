@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
 import 'package:raygun_cli/src/config_file.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/environment.dart';
 
 /// A Config property is a value that can be set via:
@@ -43,8 +42,7 @@ class ConfigProp {
   ///
   /// Resolution order: CLI argument > environment variable > `.env` file.
   /// Empty or whitespace-only values at any tier are treated as missing and
-  /// fall through. Exits with code 2 if the value cannot be found in any
-  /// source.
+  /// fall through. Throws [UsageException] if no source provides a value.
   ///
   /// When [verbose] is true, prints a `[VERBOSE] Resolved …` line indicating
   /// which source supplied the value, and a `[VERBOSE] Ignoring blank …`
@@ -94,13 +92,12 @@ class ConfigProp {
       );
     }
 
-    print('Error: Missing "$name"');
-    print(
+    throw UsageException(
+      'Missing "$name"\n'
       '  Please provide "$name" via --$name argument, environment variable '
       '"$envKey", or as "$envKey" in a .env config file. '
       'Empty or whitespace-only values are treated as missing.',
     );
-    exit(2);
   }
 
   static bool _isPresent(String? value) =>

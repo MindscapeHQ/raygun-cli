@@ -29,6 +29,7 @@ class SymbolsApi {
 
     final response = await httpClient.send(request);
     if (response.statusCode == 200 || response.statusCode == 201) {
+      await response.stream.drain<void>();
       print('Symbols file uploaded successfully: ${response.statusCode}');
       return true;
     } else {

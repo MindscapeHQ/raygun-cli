@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
 import 'package:raygun_cli/src/config_props.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 import 'package:raygun_cli/src/symbols/symbols_api.dart';
 
@@ -20,30 +19,19 @@ class SymbolsCommand extends RaygunCommand {
   @override
   String get name => 'symbols';
 
-  /// Executes the symbols command and exits with a process status code.
+  /// Executes the symbols command without terminating the process.
   @override
-  void execute(ArgResults command, bool verbose) {
+  Future<bool> execute(ArgResults command, bool verbose) async {
     if (command.wasParsed('help')) {
       print('Usage: raygun-cli $name (upload|list|delete) <arguments>');
       print(buildParser().usage);
-      exit(0);
+      return true;
     }
-    run(
-          command: command,
-          appId: ConfigProp.appId.load(command, verbose: verbose),
-          token: ConfigProp.token.load(command, verbose: verbose),
-        )
-        .then((result) {
-          if (result) {
-            exit(0);
-          } else {
-            exit(2);
-          }
-        })
-        .catchError((e) {
-          print('Error: $e');
-          exit(2);
-        });
+    return run(
+      command: command,
+      appId: ConfigProp.appId.load(command, verbose: verbose),
+      token: ConfigProp.token.load(command, verbose: verbose),
+    );
   }
 
   /// Runs the selected symbols subcommand and returns whether it succeeded.
@@ -53,13 +41,8 @@ class SymbolsCommand extends RaygunCommand {
     required String token,
   }) async {
     if (command.command?.name == 'upload') {
-      if (!command.wasParsed('path') || !command.wasParsed('version')) {
-        print('Missing mandatory arguments');
-        print(buildParser().usage);
-        return false;
-      }
-      final path = command['path'];
-      final version = command['version'];
+      final path = requireOption(command, 'path');
+      final version = requireOption(command, 'version');
       return api.uploadSymbols(
         appId: appId,
         token: token,
@@ -73,15 +56,16 @@ class SymbolsCommand extends RaygunCommand {
     }
 
     if (command.command?.name == 'delete') {
-      if (!command.wasParsed('id')) {
-        print('Missing mandatory arguments');
-        print(buildParser().usage);
-        return false;
-      }
-      return api.deleteSymbols(appId: appId, token: token, id: command['id']);
+      return api.deleteSymbols(
+        appId: appId,
+        token: token,
+        id: requireOption(command, 'id'),
+      );
     }
 
-    return false;
+    throw const UsageException(
+      'Specify a symbols subcommand: upload, list or delete',
+    );
   }
 
   /// Builds the argument parser for symbols upload, list, and delete options.

@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
 import 'package:raygun_cli/src/config_props.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 import 'package:raygun_cli/src/sourcemap/flutter/sourcemap_flutter.dart';
 import 'package:raygun_cli/src/sourcemap/node/sourcemap_node.dart';
@@ -63,41 +62,24 @@ class SourcemapCommand extends RaygunCommand {
       );
   }
 
-  /// Executes the sourcemap command and exits with a process status code.
+  /// Executes the sourcemap command without terminating the process.
   @override
-  void execute(ArgResults command, bool verbose) {
-    if (command.wasParsed('help')) {
-      _printUsage(command);
-      exit(0);
-    }
-
-    run(command: command, verbose: verbose)
-        .then((result) {
-          if (result) {
-            exit(0);
-          } else {
-            exit(2);
-          }
-        })
-        .catchError((e) {
-          print('Error: $e');
-          exit(2);
-        });
-  }
+  Future<bool> execute(ArgResults command, bool verbose) =>
+      run(command: command, verbose: verbose);
 
   /// Runs the sourcemap upload workflow and returns whether it succeeded.
   Future<bool> run({required ArgResults command, required bool verbose}) async {
     if (command.wasParsed('help')) {
       _printUsage(command);
-      return false;
+      return true;
     }
 
     final bulkCommand = command.command;
     if (bulkCommand?.name == 'bulk-upload') {
       if (bulkCommand!.rest.isNotEmpty) {
-        print('Error: bulk-upload does not accept positional arguments');
-        _printUsage(command);
-        return false;
+        throw const UsageException(
+          'bulk-upload does not accept positional arguments',
+        );
       }
       for (final option in [
         'platform',
@@ -107,8 +89,7 @@ class SourcemapCommand extends RaygunCommand {
         'src',
       ]) {
         if (command.wasParsed(option)) {
-          print('Error: --$option cannot be used with bulk-upload');
-          return false;
+          throw UsageException('--$option cannot be used with bulk-upload');
         }
       }
       final path = bulkCommand.option('path');
@@ -117,9 +98,7 @@ class SourcemapCommand extends RaygunCommand {
           path.trim().isEmpty ||
           urlMapPath == null ||
           urlMapPath.trim().isEmpty) {
-        print('Error: bulk-upload requires --path and --url-map');
-        _printUsage(command);
-        return false;
+        throw const UsageException('bulk-upload requires --path and --url-map');
       }
       return api.uploadBulkSourcemaps(
         appId: ConfigProp.appId.load(command, verbose: verbose),
@@ -149,8 +128,7 @@ class SourcemapCommand extends RaygunCommand {
           api: api,
         ).upload();
       default:
-        print('Unsupported platform');
-        return false;
+        throw const UsageException('Unsupported platform');
     }
   }
 

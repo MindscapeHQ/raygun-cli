@@ -1,0 +1,105 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
+import 'package:http/testing.dart';
+
+import '../../bin/raygun_cli.dart' as cli;
+
+/// Runs the real CLI with a controlled transport, never the live Raygun API.
+Future<void> main(List<String> arguments) async {
+  final scenario = Platform.environment['CLI_TEST_RESPONSE'] ?? 'success';
+  await http.runWithClient(() => cli.main(arguments), () {
+    final server = Platform.environment['CLI_TEST_SERVER'];
+    if (server != null) return _LocalClient(Uri.parse(server));
+    if (scenario == 'stream-error' || scenario == 'stream-error-created') {
+      return MockClient.streaming((request, body) async {
+        await body.drain<void>();
+        print('TEST REQUEST: ${request.method} ${request.url.path}');
+        return http.StreamedResponse(
+          Stream<List<int>>.multi((controller) {
+            controller.add(utf8.encode('{"partial":'));
+            controller.addError(
+              http.ClientException('Simulated response stream failure'),
+            );
+            controller.close();
+          }),
+          scenario == 'stream-error-created' ? 201 : 200,
+        );
+      });
+    }
+    return MockClient((request) async {
+      print('TEST REQUEST: ${request.method} ${request.url.path}');
+      switch (scenario) {
+        case 'connection':
+          throw http.ClientException('Simulated connection failure');
+        case 'timeout':
+          throw TimeoutException('Simulated timeout');
+        case 'unexpected':
+          throw RangeError('Simulated unexpected failure');
+        case 'transport-format':
+          throw const FormatException('Simulated transport decoding failure');
+        case 'transport-json-unsupported':
+          throw JsonUnsupportedObjectError(double.infinity);
+        case 'transport-stack-overflow':
+          throw StackOverflowError();
+        case 'malformed':
+          return http.Response('not JSON', 200);
+        case 'invalid-utf8':
+          return http.Response.bytes([0xff], 200);
+        case 'invalid-shape':
+          return http.Response('true', 200);
+        case 'partial':
+          return http.Response(
+            '{"sourceMaps":[{"fileName":"app.js.map"}],'
+            '"failures":[{"fileName":"app.js","reason":"Invalid source file"}]}',
+            200,
+          );
+      }
+      final status = int.tryParse(scenario);
+      if (status != null) {
+        return http.Response('Simulated rejection', status);
+      }
+      if (request.url.path.endsWith('/bulk')) {
+        return http.Response(
+          '{"sourceMaps":[{"fileName":"app.js.map"},{"fileName":"app.js"}],'
+          '"failures":[]}',
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/deployments')) {
+        return http.Response('{"identifier":"deployment-123"}', 201);
+      }
+      if (request.method == 'DELETE') {
+        return http.Response('', 204);
+      }
+      if (request.method == 'GET') {
+        return http.Response('[]', 200);
+      }
+      return http.Response('Upload successful', 200);
+    });
+  });
+}
+
+/// Forwards the real CLI's requests to a loopback server with persistent sockets.
+class _LocalClient extends http.BaseClient {
+  _LocalClient(this.uri);
+
+  final Uri uri;
+  final IOClient client = IOClient(
+    HttpClient()..idleTimeout = const Duration(minutes: 1),
+  );
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final forwarded = http.Request(request.method, uri)
+      ..headers.addAll(request.headers)
+      ..bodyBytes = await request.finalize().toBytes();
+    return client.send(forwarded);
+  }
+
+  @override
+  void close() => client.close();
+}

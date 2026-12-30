@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/dsym/dsym_api.dart';
 import 'package:test/test.dart';
 
@@ -68,14 +69,15 @@ void main() {
         testFile.deleteSync();
       });
 
-      test('returns false when file does not exist', () async {
-        final result = await dsymApi.uploadDsym(
-          appId: 'test-app-id',
-          externalAccessToken: 'test-token',
-          path: 'nonexistent_file.zip',
+      test('rejects a missing input file', () async {
+        await expectLater(
+          dsymApi.uploadDsym(
+            appId: 'test-app-id',
+            externalAccessToken: 'test-token',
+            path: 'nonexistent_file.zip',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(result, false);
         verifyNever(mockClient.send(any));
       });
 

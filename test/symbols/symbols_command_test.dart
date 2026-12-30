@@ -1,6 +1,7 @@
 import 'package:args/args.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/symbols/symbols_api.dart';
 import 'package:raygun_cli/src/symbols/symbols_command.dart';
 import 'package:test/test.dart';
@@ -60,7 +61,7 @@ void main() {
         },
       );
 
-      test('upload command returns false when path is missing', () async {
+      test('upload command rejects a missing path', () async {
         final parser = ArgParser();
         parser.addCommand('upload');
         parser.addOption('path');
@@ -68,13 +69,14 @@ void main() {
 
         final results = parser.parse(['upload', '--version=1.0.0']);
 
-        final success = await command.run(
-          command: results,
-          appId: 'test-app-id',
-          token: 'test-token',
+        await expectLater(
+          command.run(
+            command: results,
+            appId: 'test-app-id',
+            token: 'test-token',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(success, false);
         verifyNever(
           mockApi.uploadSymbols(
             appId: anyNamed('appId'),
@@ -85,7 +87,7 @@ void main() {
         );
       });
 
-      test('upload command returns false when version is missing', () async {
+      test('upload command rejects a missing version', () async {
         final parser = ArgParser();
         parser.addCommand('upload');
         parser.addOption('path');
@@ -93,13 +95,14 @@ void main() {
 
         final results = parser.parse(['upload', '--path=test.txt']);
 
-        final success = await command.run(
-          command: results,
-          appId: 'test-app-id',
-          token: 'test-token',
+        await expectLater(
+          command.run(
+            command: results,
+            appId: 'test-app-id',
+            token: 'test-token',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(success, false);
         verifyNever(
           mockApi.uploadSymbols(
             appId: anyNamed('appId'),
@@ -169,20 +172,21 @@ void main() {
         },
       );
 
-      test('delete command returns false when id is missing', () async {
+      test('delete command rejects a missing id', () async {
         final parser = ArgParser();
         parser.addCommand('delete');
         parser.addOption('id');
 
         final results = parser.parse(['delete']);
 
-        final success = await command.run(
-          command: results,
-          appId: 'test-app-id',
-          token: 'test-token',
+        await expectLater(
+          command.run(
+            command: results,
+            appId: 'test-app-id',
+            token: 'test-token',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(success, false);
         verifyNever(
           mockApi.deleteSymbols(
             appId: anyNamed('appId'),
@@ -192,33 +196,35 @@ void main() {
         );
       });
 
-      test('returns false for unknown command', () async {
+      test('rejects an unknown command', () async {
         final parser = ArgParser();
         parser.addCommand('unknown');
 
         final results = parser.parse(['unknown']);
 
-        final success = await command.run(
-          command: results,
-          appId: 'test-app-id',
-          token: 'test-token',
+        await expectLater(
+          command.run(
+            command: results,
+            appId: 'test-app-id',
+            token: 'test-token',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(success, false);
       });
 
-      test('returns false when no command is provided', () async {
+      test('rejects a missing command', () async {
         final parser = ArgParser();
 
         final results = parser.parse([]);
 
-        final success = await command.run(
-          command: results,
-          appId: 'test-app-id',
-          token: 'test-token',
+        await expectLater(
+          command.run(
+            command: results,
+            appId: 'test-app-id',
+            token: 'test-token',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(success, false);
       });
     });
   });

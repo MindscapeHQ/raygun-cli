@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
 import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/sourcemap/sourcemap_api.dart';
 import 'package:test/test.dart';
 
@@ -71,15 +72,16 @@ void main() {
         expect(result, false);
       });
 
-      test('returns false when file does not exist', () async {
-        final result = await sourcemapApi.uploadSourcemap(
-          appId: 'test-app-id',
-          token: 'test-token',
-          path: 'nonexistent_sourcemap.js.map',
-          uri: 'https://example.com/app.js',
+      test('rejects a missing input file', () async {
+        await expectLater(
+          sourcemapApi.uploadSourcemap(
+            appId: 'test-app-id',
+            token: 'test-token',
+            path: 'nonexistent_sourcemap.js.map',
+            uri: 'https://example.com/app.js',
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(result, false);
         verifyNever(mockClient.send(any));
       });
     });
@@ -132,8 +134,16 @@ void main() {
       }
 
       Future<void> expectRejected(String message) async {
-        expect(await upload(), isFalse);
-        expect(output.join('\n'), contains(message));
+        await expectLater(
+          upload(),
+          throwsA(
+            isA<UsageException>().having(
+              (e) => e.message,
+              'message',
+              contains(message),
+            ),
+          ),
+        );
         verifyNever(mockClient.send(any));
       }
 
@@ -271,9 +281,9 @@ void main() {
 
       test('rejects missing files', () async {
         urlMap.deleteSync();
-        await expectRejected('URL map file not found');
+        await expectRejected('File not found: ${urlMap.path}');
         zip.deleteSync();
-        await expectRejected('ZIP file not found');
+        await expectRejected('File not found: ${zip.path}');
       });
 
       test('rejects non-ZIP data and empty ZIPs', () async {
@@ -338,7 +348,7 @@ void main() {
       ]) {
         test('rejects invalid URL map $manifest', () async {
           urlMap.writeAsStringSync(manifest);
-          await expectRejected('Error uploading');
+          await expectRejected('Invalid bulk upload input');
         });
       }
 

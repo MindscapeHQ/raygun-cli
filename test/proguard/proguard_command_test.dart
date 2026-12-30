@@ -1,5 +1,6 @@
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/proguard/proguard_api.dart';
 import 'package:raygun_cli/src/proguard/proguard.dart';
 import 'package:raygun_cli/src/proguard/proguard_command.dart';
@@ -97,7 +98,7 @@ void main() {
         },
       );
 
-      test('upload returns false when path is missing', () async {
+      test('upload rejects a missing path', () async {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
@@ -107,9 +108,7 @@ void main() {
 
         proguard = Proguard(command: results, verbose: false, api: mockApi);
 
-        final success = await proguard.upload();
-
-        expect(success, false);
+        await expectLater(proguard.upload(), throwsA(isA<UsageException>()));
         verifyNever(
           mockApi.uploadProguardMapping(
             appId: anyNamed('appId'),
@@ -121,7 +120,7 @@ void main() {
         );
       });
 
-      test('upload returns false when version is missing', () async {
+      test('upload rejects a missing version', () async {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
@@ -131,9 +130,7 @@ void main() {
 
         proguard = Proguard(command: results, verbose: false, api: mockApi);
 
-        final success = await proguard.upload();
-
-        expect(success, false);
+        await expectLater(proguard.upload(), throwsA(isA<UsageException>()));
         verifyNever(
           mockApi.uploadProguardMapping(
             appId: anyNamed('appId'),
@@ -145,32 +142,27 @@ void main() {
         );
       });
 
-      test(
-        'upload returns false when external-access-token is missing',
-        () async {
-          final parser = command.buildParser();
-          final results = parser.parse([
-            '--app-id=test-app-id',
-            '--path=test.txt',
-            '--version=1.0.0',
-          ]);
+      test('upload rejects a missing external-access-token', () async {
+        final parser = command.buildParser();
+        final results = parser.parse([
+          '--app-id=test-app-id',
+          '--path=test.txt',
+          '--version=1.0.0',
+        ]);
 
-          proguard = Proguard(command: results, verbose: false, api: mockApi);
+        proguard = Proguard(command: results, verbose: false, api: mockApi);
 
-          final success = await proguard.upload();
-
-          expect(success, false);
-          verifyNever(
-            mockApi.uploadProguardMapping(
-              appId: anyNamed('appId'),
-              externalAccessToken: anyNamed('externalAccessToken'),
-              path: anyNamed('path'),
-              version: anyNamed('version'),
-              overwrite: anyNamed('overwrite'),
-            ),
-          );
-        },
-      );
+        await expectLater(proguard.upload(), throwsA(isA<UsageException>()));
+        verifyNever(
+          mockApi.uploadProguardMapping(
+            appId: anyNamed('appId'),
+            externalAccessToken: anyNamed('externalAccessToken'),
+            path: anyNamed('path'),
+            version: anyNamed('version'),
+            overwrite: anyNamed('overwrite'),
+          ),
+        );
+      });
     });
   });
 }

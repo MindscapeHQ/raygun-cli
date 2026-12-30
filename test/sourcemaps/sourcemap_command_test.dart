@@ -4,6 +4,7 @@ import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/config_file.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/environment.dart';
 import 'package:raygun_cli/src/sourcemap/sourcemap_api.dart';
 import 'package:raygun_cli/src/sourcemap/sourcemap_command.dart';
@@ -125,7 +126,7 @@ void main() {
         );
       });
 
-      test('returns false for unsupported platform', () async {
+      test('rejects an unsupported platform', () async {
         final parser = command.buildParser();
         final results = parser.parse([
           '--platform=unsupported',
@@ -133,18 +134,19 @@ void main() {
           '--token=test-token',
         ]);
 
-        final result = await command.run(command: results, verbose: false);
-
-        expect(result, false);
+        await expectLater(
+          command.run(command: results, verbose: false),
+          throwsA(isA<UsageException>()),
+        );
       });
 
-      test('returns false when help is parsed', () async {
+      test('returns true when help is parsed', () async {
         final parser = command.buildParser();
         final results = parser.parse(['--help']);
 
         final result = await command.run(command: results, verbose: false);
 
-        expect(result, false);
+        expect(result, true);
       });
     });
 
@@ -259,7 +261,10 @@ void main() {
       ]) {
         test('rejects missing or blank bulk arguments $args', () async {
           final results = command.buildParser().parse(['bulk-upload', ...args]);
-          expect(await command.run(command: results, verbose: false), isFalse);
+          await expectLater(
+            command.run(command: results, verbose: false),
+            throwsA(isA<UsageException>()),
+          );
           verifyZeroInteractions(mockApi);
         });
       }
@@ -286,7 +291,10 @@ void main() {
             '--token=cli-token',
             ...args,
           ]);
-          expect(await command.run(command: results, verbose: false), isFalse);
+          await expectLater(
+            command.run(command: results, verbose: false),
+            throwsA(isA<UsageException>()),
+          );
           verifyZeroInteractions(mockApi);
         });
       }
@@ -305,7 +313,10 @@ void main() {
             '--url-map=urlmap.json',
             '--$option=value',
           ]);
-          expect(await command.run(command: results, verbose: false), isFalse);
+          await expectLater(
+            command.run(command: results, verbose: false),
+            throwsA(isA<UsageException>()),
+          );
           verifyZeroInteractions(mockApi);
         });
       }

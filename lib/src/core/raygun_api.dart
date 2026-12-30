@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart';
 import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/core/command_input.dart';
 
 class RaygunMultipartRequestBuilder {
   late final MultipartRequest _request;
@@ -17,10 +17,7 @@ class RaygunMultipartRequestBuilder {
   }
 
   RaygunMultipartRequestBuilder addFile(String field, String filePath) {
-    final file = File(filePath);
-    if (!file.existsSync()) {
-      throw Exception('File not found: $filePath');
-    }
+    final file = requireInputFile(filePath);
     _request.files.add(
       MultipartFile(
         field,

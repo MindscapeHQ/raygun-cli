@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/proguard/proguard_api.dart';
 import 'package:test/test.dart';
 
@@ -99,16 +100,17 @@ void main() {
         testFile.deleteSync();
       });
 
-      test('returns false when file does not exist', () async {
-        final result = await proguardApi.uploadProguardMapping(
-          appId: 'test-app-id',
-          externalAccessToken: 'test-token',
-          path: 'nonexistent_file.txt',
-          version: '1.0.0',
-          overwrite: false,
+      test('rejects a missing input file', () async {
+        await expectLater(
+          proguardApi.uploadProguardMapping(
+            appId: 'test-app-id',
+            externalAccessToken: 'test-token',
+            path: 'nonexistent_file.txt',
+            version: '1.0.0',
+            overwrite: false,
+          ),
+          throwsA(isA<UsageException>()),
         );
-
-        expect(result, false);
         verifyNever(mockClient.send(any));
       });
 

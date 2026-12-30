@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dotenv/dotenv.dart';
 import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/core/command_input.dart';
 
 /// Wraps access to a `.env` config file.
 ///
@@ -57,7 +58,7 @@ class ConfigFile {
   /// Discover and load a `.env` file.
   ///
   /// - [explicitPath]: if non-null, load that file directly. If the file does
-  ///   not exist, prints an error and exits with code 2.
+  ///   not exist, throws [UsageException]. Unreadable files also throw it.
   /// - [startDir]: directory to start searching from (defaults to CWD).
   /// - [stopDir]: directory to stop searching at, inclusive (defaults to the
   ///   user's home directory). When `null` and `HOME`/`USERPROFILE` are also
@@ -76,10 +77,11 @@ class ConfigFile {
     if (explicitPath != null) {
       final file = File(explicitPath);
       if (!file.existsSync()) {
-        print('Error: --config-file points to a missing file: $explicitPath');
-        exit(2);
+        throw UsageException(
+          '--config-file points to a missing file: $explicitPath',
+        );
       }
-      final env = DotEnv(quiet: true)..load([file.absolute.path]);
+      final env = _read(file.absolute.path);
       if (verbose) print('Loaded config from ${file.absolute.path}');
       return ConfigFile._(env, file.absolute.path);
     }
@@ -108,9 +110,19 @@ class ConfigFile {
 
     if (discovered == null) return ConfigFile.empty();
 
-    final env = DotEnv(quiet: true)..load([discovered]);
+    final env = _read(discovered);
     if (verbose) print('Loaded config from $discovered');
     return ConfigFile._(env, discovered);
+  }
+
+  static DotEnv _read(String path) {
+    try {
+      return DotEnv(quiet: true)..load([requireInputFile(path).path]);
+    } on FileSystemException catch (e) {
+      throw UsageException('Cannot read config file "$path": ${e.message}');
+    } on FormatException catch (e) {
+      throw UsageException('Invalid config file "$path": ${e.message}');
+    }
   }
 
   /// Returns the absolute path to a `.env` directly in [dir], or null.

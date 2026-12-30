@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class SourcemapApi {
@@ -15,16 +16,19 @@ class SourcemapApi {
   final http.Client httpClient;
 
   /// Uploads a ZIP and JSON URL map, returning false for any partial failure.
+  /// Throws [UsageException] for invalid local input, before sending a request.
   Future<bool> uploadBulkSourcemaps({
     required String appId,
     required String token,
     required String path,
     required String urlMapPath,
   }) async {
+    final Set<String> filenames;
+    final http.MultipartRequest request;
     try {
-      final filenames = _bulkFilenames(path);
+      filenames = _bulkFilenames(path);
       final urlMap = _readBulkUrlMap(urlMapPath, filenames);
-      final request =
+      request =
           RaygunMultipartRequestBuilder(
                 'https://api.raygun.com/v3/applications/$appId/source-maps/bulk',
                 'PUT',
@@ -36,7 +40,16 @@ class SourcemapApi {
       if (request.contentLength > 100000000) {
         throw const FormatException('Multipart request exceeds 100 MB');
       }
+    } catch (e) {
+      if (e is FormatException ||
+          e is ArchiveException ||
+          e is FileSystemException) {
+        throw UsageException('Invalid bulk upload input: $e');
+      }
+      rethrow;
+    }
 
+    try {
       print('Uploading ${filenames.length} files from: $path');
       final response = await httpClient.send(request);
       final body = await response.stream.bytesToString();
@@ -78,10 +91,7 @@ class SourcemapApi {
   }
 
   Set<String> _bulkFilenames(String path) {
-    final file = File(path);
-    if (!file.existsSync()) {
-      throw FileSystemException('ZIP file not found', path);
-    }
+    final file = requireInputFile(path);
     if (file.lengthSync() > 100000000) {
       throw const FormatException('ZIP exceeds the 100 MB request limit');
     }
@@ -143,16 +153,15 @@ class SourcemapApi {
         );
       }
       return filenames;
+    } on RangeError {
+      throw const FormatException('ZIP contains invalid or truncated metadata');
     } finally {
       input.closeSync();
     }
   }
 
   String _readBulkUrlMap(String path, Set<String> filenames) {
-    final file = File(path);
-    if (!file.existsSync()) {
-      throw FileSystemException('URL map file not found', path);
-    }
+    final file = requireInputFile(path);
     if (file.lengthSync() > 100000000) {
       throw const FormatException('URL map exceeds the 100 MB request limit');
     }
@@ -196,7 +205,13 @@ class SourcemapApi {
         'ZIP files missing from URL map: ${missing.join(', ')}',
       );
     }
-    return jsonEncode(entries);
+    try {
+      return jsonEncode(entries);
+    } on JsonUnsupportedObjectError {
+      throw const FormatException('URL map cannot be encoded as JSON');
+    } on StackOverflowError {
+      throw const FormatException('URL map nesting is too deep');
+    }
   }
 
   /// Uploads a sourcemap file to Raygun.
@@ -207,11 +222,6 @@ class SourcemapApi {
     required String path,
     required String uri,
   }) async {
-    final file = File(path);
-    if (!file.existsSync()) {
-      print('$path: file not found!');
-      return false;
-    }
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(

@@ -9,14 +9,11 @@ import 'package:test/test.dart';
 /// `--config-file` handling → `ConfigFile` discovery → `ConfigProp.load`
 /// resolution → values reaching the command code.
 ///
-/// Strategy: we use the `deployments` command with `--verbose`, which prints
-/// the resolved values (`token: ...`, `api-key: ...`) before attempting the
-/// HTTP call. We assert on those verbose lines. The HTTP call itself will
-/// fail (network/401), which is expected and irrelevant — we only care that
-/// the credentials flowed through correctly.
+/// Uses the real CLI with a controlled HTTP transport so credential resolution
+/// and successful exits are checked without contacting the live Raygun API.
 void main() {
   late Directory tempDir;
-  final cliEntry = p.absolute('bin/raygun_cli.dart');
+  final cliEntry = p.absolute('test/fixtures/cli_with_http.dart');
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('raygun_cli_e2e_');
@@ -41,9 +38,9 @@ void main() {
   }) {
     return Process.run(
       Platform.resolvedExecutable,
-      ['run', cliEntry, ...args],
+      ['run', '-Dno_default_http_client=true', cliEntry, ...args],
       workingDirectory: cwd.path,
-      environment: env,
+      environment: {'CLI_TEST_RESPONSE': 'success', ...env},
       includeParentEnvironment: false,
     );
   }
@@ -64,6 +61,7 @@ void main() {
       );
       expect(result.stdout, contains('token: tok-cwd-e2e'));
       expect(result.stdout, contains('api-key: key-cwd-e2e'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
 
     test('CLI walks up parent directories to find .env', () async {
@@ -85,6 +83,7 @@ void main() {
       );
       expect(result.stdout, contains('token: tok-parent'));
       expect(result.stdout, contains('api-key: key-parent'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 
@@ -116,6 +115,11 @@ void main() {
         expect(result.stdout, contains('token: tok-explicit'));
         expect(result.stdout, contains('api-key: key-explicit'));
         expect(result.stdout, isNot(contains('tok-cwd-should-not-win')));
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
       } finally {
         altDir.deleteSync(recursive: true);
       }
@@ -159,6 +163,7 @@ void main() {
       expect(result.stdout, contains('api-key: key-from-arg'));
       expect(result.stdout, isNot(contains('tok-from-env')));
       expect(result.stdout, isNot(contains('tok-from-file')));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
 
     test(
@@ -179,6 +184,11 @@ void main() {
         expect(result.stdout, contains('token: tok-from-env'));
         expect(result.stdout, contains('api-key: key-from-env'));
         expect(result.stdout, isNot(contains('tok-from-file')));
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
       },
       timeout: const Timeout(Duration(seconds: 90)),
     );
@@ -194,6 +204,7 @@ void main() {
       );
       expect(result.stdout, contains('token: tok-only-in-file'));
       expect(result.stdout, contains('api-key: key-only-in-file'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
 
     test('mixed: env supplies token, .env supplies api-key', () async {
@@ -205,6 +216,7 @@ void main() {
       );
       expect(result.stdout, contains('token: tok-from-env'));
       expect(result.stdout, contains('api-key: key-from-file'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 
@@ -298,6 +310,7 @@ void main() {
         result.stdout,
         contains('[VERBOSE] Resolved token from environment variable'),
       );
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 }
