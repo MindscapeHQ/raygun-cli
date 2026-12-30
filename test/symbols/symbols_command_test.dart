@@ -19,6 +19,25 @@ void main() {
       command = SymbolsCommand(api: mockApi);
     });
 
+    test('execute rejects extra arguments before deleting symbols', () async {
+      when(
+        mockApi.deleteSymbols(appId: 'test', token: 'fake', id: 'one'),
+      ).thenAnswer((_) async => true);
+      final results = command.buildParser().parse([
+        'delete',
+        '--id=one',
+        '--app-id=test',
+        '--token=fake',
+        'extra',
+      ]);
+
+      await expectLater(
+        command.execute(results, false),
+        throwsA(isA<UsageException>()),
+      );
+      verifyZeroInteractions(mockApi);
+    });
+
     group('run', () {
       test(
         'upload command calls uploadSymbols with correct parameters',

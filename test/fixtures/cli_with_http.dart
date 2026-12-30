@@ -47,6 +47,20 @@ Future<void> main(List<String> arguments) async {
           throw StackOverflowError();
         case 'malformed':
           return http.Response('not JSON', 200);
+        case 'malformed-created':
+          return http.Response('not JSON', 201);
+        case 'missing-identifier':
+          return http.Response(
+            '{"version":"1.2.3","applicationIdentifier":"test-app"}',
+            201,
+          );
+        case 'dsym-failure':
+          return http.Response(
+            '{"Status":"Failure","Message":"No dSYM file found"}',
+            200,
+          );
+        case 'empty-bulk':
+          return http.Response('{"sourceMaps":[],"failures":[]}', 200);
         case 'invalid-utf8':
           return http.Response.bytes([0xff], 200);
         case 'invalid-shape':
@@ -70,13 +84,29 @@ Future<void> main(List<String> arguments) async {
         );
       }
       if (request.url.path.endsWith('/deployments')) {
-        return http.Response('{"identifier":"deployment-123"}', 201);
+        return http.Response(
+          '{"identifier":"deployment-123","version":"1.2.3",'
+          '"applicationIdentifier":"test-app"}',
+          201,
+        );
       }
       if (request.method == 'DELETE') {
         return http.Response('', 204);
       }
       if (request.method == 'GET') {
         return http.Response('[]', 200);
+      }
+      if (request.url.path.endsWith('/settings/symbols')) {
+        return http.Response(
+          '{"Status":"Success","Message":"dSYM files uploaded"}',
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/flutter-symbols')) {
+        return http.Response('{"name":"app.symbols","version":"1.2.3"}', 200);
+      }
+      if (request.url.path.endsWith('/source-maps')) {
+        return http.Response('{"fileName":"app.js.map"}', 200);
       }
       return http.Response('Upload successful', 200);
     });

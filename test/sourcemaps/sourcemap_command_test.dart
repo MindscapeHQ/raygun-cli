@@ -103,6 +103,48 @@ void main() {
         ).called(1);
       });
 
+      for (final (options, expectedUri) in [
+        for (final base in ['https://example.com/', 'https://example.com'])
+          (
+            ['--platform=flutter', '--base-uri=$base'],
+            'https://example.com/main.dart.js',
+          ),
+        for (final uri in ['app://localhost/app.js', 'file:///app/main.js'])
+          (['--uri=$uri'], uri),
+        (
+          ['--platform=flutter', '--uri=capacitor://localhost/app.js'],
+          'capacitor://localhost/app.js',
+        ),
+      ]) {
+        test('forwards the correct sourcemap URI for $options', () async {
+          when(
+            mockApi.uploadSourcemap(
+              appId: 'test-app-id',
+              token: 'test-token',
+              path: testFile.path,
+              uri: anyNamed('uri'),
+            ),
+          ).thenAnswer((_) async => true);
+          final results = command.buildParser().parse([
+            '--app-id=test-app-id',
+            '--token=test-token',
+            '--input-map=${testFile.path}',
+            ...options,
+          ]);
+
+          expect(await command.execute(results, false), isTrue);
+          final sent = verify(
+            mockApi.uploadSourcemap(
+              appId: 'test-app-id',
+              token: 'test-token',
+              path: testFile.path,
+              uri: captureAnyNamed('uri'),
+            ),
+          );
+          expect(sent.captured, [expectedUri]);
+        });
+      }
+
       test('handles node platform (returns false - not implemented)', () async {
         final parser = command.buildParser();
         final results = parser.parse([

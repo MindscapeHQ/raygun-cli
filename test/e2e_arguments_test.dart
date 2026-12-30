@@ -241,6 +241,37 @@ void main() {
       }
     }
 
+    test('dSYM exits 1 when HTTP 200 reports a failed upload', () async {
+      final result = await runCli(
+        invocations['dsym']!,
+        response: 'dsym-failure',
+      );
+      final output = '${result.stdout}\n${result.stderr}';
+      expect(result.stdout, contains('TEST REQUEST:'));
+      expect(output, contains('No dSYM file found'));
+      expect(result.exitCode, 1, reason: output);
+      expect(output, isNot(contains('Success uploading dSYM')));
+    });
+
+    for (final (name, response) in [
+      ('deployments', 'missing-identifier'),
+      ('deployments', 'malformed-created'),
+      ('symbols upload', 'malformed'),
+      ('sourcemap', 'malformed'),
+    ]) {
+      test('$name fails without announcing success for $response', () async {
+        final result = await runCli(invocations[name]!, response: response);
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.exitCode, 1, reason: output);
+        expect(
+          output,
+          isNot(contains(RegExp(r'\bsuccess(fully)?\b', caseSensitive: false))),
+        );
+        expect(output, isNot(contains('Deployment identifier: null')));
+      });
+    }
+
     for (final name in ['bulk sourcemap', 'symbols list', 'deployments']) {
       test(
         '$name exits 1 for malformed server JSON, not usage error 2',
@@ -349,6 +380,23 @@ void main() {
       },
     );
 
+    test('bulk upload exits 1 when the only file has no result', () async {
+      final archive = Archive()
+        ..add(ArchiveFile.string('app.js.map', '{"version":3}'));
+      File(
+        p.join(tempDir.path, 'sources.zip'),
+      ).writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+        '[{"filename":"app.js.map","url":"https://example.com/app.js"}]',
+      );
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'empty-bulk',
+      );
+      expect(result.stdout, contains('TEST REQUEST:'));
+      expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
+    });
+
     test(
       'partial bulk upload exits 1 and reports success and failure',
       () async {
@@ -385,7 +433,8 @@ void main() {
           request.response.write(
             scenario == 'malformed'
                 ? 'not JSON'
-                : '{"identifier":"loopback-deployment"}',
+                : '{"identifier":"loopback-deployment","version":"1.2.3",'
+                      '"applicationIdentifier":"test-app"}',
           );
           await request.response.close();
         });
@@ -497,6 +546,29 @@ void main() {
   });
 
   group('E2E: validation before requests', () {
+    for (final (description, args) in [
+      (
+        'separated token',
+        ['symbols', 'list', '--app-id=abc', '--token=', 'CANARY'],
+      ),
+      (
+        'token after --',
+        [...invocations['symbols list']!, '--', '--token=CANARY'],
+      ),
+      (
+        'API key after --',
+        [...invocations['deployments']!, '--', '--api-key=CANARY'],
+      ),
+    ]) {
+      test('rejects $description without echoing the credential', () async {
+        final result = await runCli(args, response: 'success');
+        expect(result.exitCode, 2);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        expect(result.stdout, isNot(contains('CANARY')));
+        expect(result.stderr, isNot(contains('CANARY')));
+      });
+    }
+
     for (final entry in invocations.entries) {
       for (final option in entry.value.where((arg) => arg.startsWith('--'))) {
         if (option.startsWith('--platform=')) continue;
@@ -757,6 +829,25 @@ void main() {
         },
       );
     }
+
+    test(
+      'Flutter rejects a hostless base URI before sending a request',
+      () async {
+        final result = await runCli([
+          'sourcemap',
+          '--platform=flutter',
+          '--app-id=test-app',
+          '--token=test-token',
+          '--base-uri=https://',
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      },
+    );
 
     test('Flutter accepts an explicit HTTP URI and custom input map', () async {
       File(p.join(tempDir.path, 'build/web/main.dart.js.map')).deleteSync();
