@@ -116,8 +116,19 @@ void main() {
           ],
           'https://example.com:8443/web/app/main.dart.js?v=2',
         ),
-        for (final uri in ['app://localhost/app.js', 'file:///app/main.js'])
+        for (final uri in [
+          'app://localhost/app.js',
+          'file:///app/main.js',
+          'app:///app.js',
+          'app:/app.js',
+          'webpack:///src/index.js',
+          'https://example.com:65535/a%20b.js',
+        ])
           (['--uri=$uri'], uri),
+        (
+          ['--platform=flutter', '--base-uri=app:///web'],
+          'app:///web/main.dart.js',
+        ),
         (
           ['--platform=flutter', '--uri=capacitor://localhost/app.js'],
           'capacitor://localhost/app.js',

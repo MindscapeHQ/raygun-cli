@@ -20,6 +20,29 @@ void main() {
       command = DeploymentsCommand(api: mockApi);
     });
 
+    test('execute rejects an option swallowed as a comment', () async {
+      when(
+        mockApi.createDeployment(
+          token: 'test-token',
+          apiKey: 'test-key',
+          version: '1',
+          comment: '--token=CANARY',
+        ),
+      ).thenAnswer((_) async => true);
+      final args = command.buildParser().parse([
+        '--token=test-token',
+        '--api-key=test-key',
+        '--version=1',
+        '--comment',
+        '--token=CANARY',
+      ]);
+      await expectLater(
+        command.execute(args, false),
+        throwsA(isA<UsageException>()),
+      );
+      verifyZeroInteractions(mockApi);
+    });
+
     group('notify', () {
       test('notify calls createDeployment with correct parameters', () async {
         when(

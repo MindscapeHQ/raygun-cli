@@ -271,6 +271,8 @@ void main() {
     for (final (name, response) in [
       ('deployments', 'missing-identifier'),
       ('deployments', 'malformed-created'),
+      ('proguard', 'proguard-false'),
+      ('proguard', 'login-page'),
       ('symbols upload', 'malformed'),
       ('sourcemap', 'malformed'),
       ('dsym', 'malformed'),
@@ -433,6 +435,65 @@ void main() {
     );
   });
 
+  group('E2E: HTTP request safety', () {
+    late HttpServer server;
+    late List<String> bodies;
+
+    setUp(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      bodies = [];
+      server.listen((request) async {
+        bodies.add(await utf8.decoder.bind(request).join());
+        request.response.write(request.method == 'GET' ? '[]' : 'true');
+        await request.response.close();
+      });
+    });
+
+    test(
+      'a malformed bearer token stays out of HTTP and diagnostics',
+      () async {
+        final result = await runCli(
+          ['symbols', 'list', '--app-id=test-app'],
+          response: 'success',
+          environment: {
+            'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}',
+            'RAYGUN_TOKEN': 'CANARY\n',
+          },
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(output, isNot(contains('CANARY')));
+        expect(result.exitCode, 2, reason: output);
+        expect(bodies, isEmpty);
+      },
+    );
+
+    for (final (flags, overwrite) in [
+      (<String>[], false),
+      (['--overwrite'], true),
+      (['--no-overwrite'], false),
+      (['--overwrite', '--no-overwrite'], false),
+    ]) {
+      test('ProGuard sends overwrite only when enabled: $flags', () async {
+        final result = await runCli(
+          [...invocations['proguard']!, ...flags],
+          response: 'success',
+          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
+        );
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(bodies.single, contains('name="version"\r\n\r\n1.2.3'));
+        expect(
+          bodies.single.contains('name="overwrite"\r\n\r\ntrue'),
+          overwrite,
+        );
+      });
+    }
+  });
+
   group('E2E: natural process termination', () {
     for (final (scenario, expectedCode) in [
       ('success', 0),
@@ -562,6 +623,85 @@ void main() {
   });
 
   group('E2E: validation before requests', () {
+    for (final args in [
+      ['symbols', 'delete', '--id', '--token=CANARY', '--app-id=test'],
+      ['symbols', 'delete', '--id', '--help', '--app-id=test'],
+      [
+        'symbols',
+        'upload',
+        '--app-id=test',
+        '--version=1',
+        '--path',
+        '--token=CANARY',
+      ],
+      ['deployments', '--version', '--token=CANARY', '--api-key=test'],
+      [
+        'deployments',
+        '--scm-type',
+        '--token=CANARY',
+        '--version=1',
+        '--api-key=test',
+      ],
+      [
+        'sourcemap',
+        '--app-id=test',
+        '--uri=https://example.com/a',
+        '-i',
+        '--token=CANARY',
+      ],
+      ['--config-file', '--token=CANARY', 'symbols', 'list', '--app-id=test'],
+    ]) {
+      test(
+        'rejects a missing value without consuming the next option: $args',
+        () async {
+          final result = await runCli(
+            args,
+            response: 'success',
+            environment: {'RAYGUN_TOKEN': 'fallback'},
+          );
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(output, isNot(contains('CANARY')));
+          expect(result.exitCode, 2, reason: output);
+          expect(output, isNot(contains('TEST REQUEST:')));
+        },
+      );
+    }
+
+    test('allows explicit option-like text and separate values', () async {
+      final result = await runCli([
+        'deployments',
+        '--version',
+        '1.2.3',
+        '--token',
+        'test-token',
+        '--api-key=test',
+        '--comment=--help',
+      ], response: 'success');
+      expect(result.exitCode, 0, reason: result.stdout);
+      expect(result.stdout, contains('TEST REQUEST: POST'));
+    });
+
+    for (final option in [
+      '--id=..',
+      '--id=../abc',
+      '--id=abc/def',
+      r'--id=abc\def',
+      '--id=%2e%2e',
+      '--id=abc%2Fdef',
+      '--id=abc?x',
+      '--id=abc#x',
+      '--app-id=../other',
+    ]) {
+      test('rejects unsafe symbols delete target $option', () async {
+        final result = await runCli([
+          ...invocations['symbols delete']!,
+          option,
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
     for (final (description, args) in [
       (
         'separated token',
@@ -826,9 +966,35 @@ void main() {
     }
 
     for (final uri in [
+      'https://bad host/app.js',
+      'https://example.com:99999/app.js',
+      'https://example.com/%zz',
+      'app:///app.js',
+    ]) {
+      test('bulk rejects invalid HTTP(S) URL $uri before upload', () async {
+        File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+          jsonEncode([
+            {'filename': 'app.js.map', 'url': 'https://example.com/app.js.map'},
+            {'filename': 'app.js', 'url': uri},
+          ]),
+        );
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'success',
+        );
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final uri in [
       'https://',
       'ftp://example.com/app.js',
       'file:relative.js',
+      'app:relative.js',
+      'https:///app.js',
+      'https://example.com:99999/app.js',
+      'https://example.com/%zz',
       'https://bad host/app.js',
     ]) {
       test(

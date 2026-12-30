@@ -60,6 +60,10 @@ Future<void> main(List<String> arguments) async {
           throw StackOverflowError();
         case 'malformed':
           return http.Response('not JSON', 200);
+        case 'proguard-false':
+          return http.Response('false', 200);
+        case 'login-page':
+          return http.Response('<html>Sign in</html>', 200);
         case 'malformed-created':
           return http.Response('not JSON', 201);
         case 'missing-identifier':
