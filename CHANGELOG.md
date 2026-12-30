@@ -8,10 +8,15 @@
 - BREAKING: Command `execute()` methods now return `Future<bool>` without
   terminating the process. Invalid local inputs and missing configuration throw
   `UsageException` instead of returning `false` or calling `exit()`.
-- Reject unexpected positional arguments in both the CLI and Dart commands
-  without echoing their values. Omit tokens and API keys from verbose logs.
+- Reject unexpected positional arguments, missing option values, and malformed
+  bearer tokens without printing credentials. Use `--name=value` for values
+  that look like options.
+- Reject application and symbol IDs that can change the target of `symbols delete`.
+- Honor `proguard --no-overwrite` and reject unconfirmed uploads on HTTP 200.
 - Check upload and deployment responses before reporting success, including
   dSYM rejections that return HTTP 200.
+- Check HTTP(S) URLs consistently across sourcemap uploads. Single-file and
+  Flutter uploads also accept hostless app URIs such as `app:///app.js`.
 - Validate Flutter base URIs before appending `main.dart.js` and handle base
   paths with or without a trailing slash.
 

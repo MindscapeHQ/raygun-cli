@@ -74,7 +74,7 @@ class SourcemapCommand extends RaygunCommand {
       return true;
     }
 
-    rejectPositionalArguments(command);
+    validateArguments(command);
     final bulkCommand = command.command;
     if (bulkCommand?.name == 'bulk-upload') {
       for (final option in [

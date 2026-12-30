@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class SymbolsApi {
@@ -85,6 +86,15 @@ class SymbolsApi {
     required String token,
     required String id,
   }) async {
+    // Both identifiers must stay single, unescaped path segments.
+    for (final (name, value) in [('app-id', appId), ('id', id)]) {
+      if (value.isEmpty ||
+          value == '.' ||
+          value == '..' ||
+          value.contains(RegExp(r'[^a-zA-Z0-9._~-]'))) {
+        throw UsageException('Invalid "--$name" for symbols delete');
+      }
+    }
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols/$id',
       'DELETE',

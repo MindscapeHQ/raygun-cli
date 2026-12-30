@@ -11,11 +11,11 @@ class Proguard {
   Proguard({required this.command, required this.verbose, required this.api});
 
   Future<bool> upload() async {
-    rejectPositionalArguments(command);
+    validateArguments(command);
     final path = requireOption(command, 'path');
     final version = requireOption(command, 'version');
     final externalAccessToken = requireOption(command, 'external-access-token');
-    final overwrite = command.wasParsed('overwrite');
+    final overwrite = command.flag('overwrite');
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 
     if (verbose) {

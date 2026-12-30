@@ -35,6 +35,13 @@ class ProguardApi {
       final responseBody = await response.stream.bytesToString();
 
       if (response.statusCode == 200) {
+        if (!const {
+          'true',
+          'Upload successful',
+        }.contains(responseBody.trim())) {
+          print('Proguard/R8 upload was not confirmed by Raygun.');
+          return false;
+        }
         print(
           'Success uploading Proguard/R8 mapping file: ${response.statusCode}',
         );

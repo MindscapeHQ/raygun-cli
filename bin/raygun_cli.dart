@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:raygun_cli/raygun_cli.dart';
 import 'package:raygun_cli/src/config_file.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 
 const String version = '2.1.0';
@@ -60,8 +61,9 @@ Future<void> main(List<String> arguments) async {
   final ArgResults results;
   try {
     results = argParser.parse(arguments);
-  } on FormatException catch (e) {
-    print('Error: ${e.message}');
+  } on ArgParserException catch (e) {
+    // The parser's message can include a credential consumed as a value.
+    print('Error: Invalid argument: ${e.argumentName ?? 'unknown option'}');
     print('');
     printUsage(argParser);
     exitCode = 2;
@@ -84,6 +86,7 @@ Future<void> main(List<String> arguments) async {
       throw const UsageException('Unknown or missing command.');
     }
     if (!command.flag('help')) {
+      validateOptionValues(results);
       ConfigFile.setInstance(
         ConfigFile.load(
           explicitPath: results.option('config-file'),

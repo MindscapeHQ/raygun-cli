@@ -17,7 +17,7 @@ class Deployments {
 
   /// Notifies Raygun that a new deployment has been made.
   Future<bool> notify() async {
-    rejectPositionalArguments(command);
+    validateArguments(command);
     final version = requireOption(command, 'version');
     final ownerName = command.option('owner-name');
     final emailAddress = command.option('email-address');

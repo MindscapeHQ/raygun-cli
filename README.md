@@ -106,9 +106,14 @@ The unreleased exit-code contract applies to every command:
 | `1` | Operation failure or unexpected error | Rejected request, network failure, partial bulk upload, malformed server response |
 | `2` | Invalid input or configuration | Missing credentials, unknown option, missing or unreadable input file, invalid ZIP or URL-map JSON |
 
-A missing token returns `2`; a supplied token that Raygun rejects returns `1`.
+A missing token or a bearer token containing a newline returns `2`. If Raygun
+rejects the supplied token, the CLI returns `1`.
 Invalid bulk-upload inputs return `2` before a request is sent. A valid request
 with some files rejected by Raygun returns `1`, even if others uploaded successfully.
+
+If a value looks like an option, use `=` to pass it explicitly. For example,
+`--comment=--help` sets a deployment comment. `--comment --help` reports a
+missing value rather than treating the next option as the comment.
 
 This is a breaking change from 2.x, where sourcemap and symbols operation failures
 return `2`, and some validation failures in other commands return `1`. Scripts
@@ -185,10 +190,10 @@ raygun-cli sourcemap <arguments>
 
 Where the arguments are:
 
-- `uri` is the full script URI shown in stack traces. For single-file and
-  Flutter uploads, the CLI accepts HTTP(S) URLs, app URIs with a host such as
-  `capacitor://localhost/app.js`, and absolute file URIs such as
-  `file:///app/main.js`. Relative paths and FTP URLs are invalid.
+- `uri` is the full script URI shown in stack traces. Single-file and Flutter
+  uploads accept hosted HTTP(S) URLs and absolute app or file URIs, including
+  `capacitor://localhost/app.js`, `app:///app.js`, `webpack:///src/index.js`,
+  and `file:///app/main.js`. Relative paths and FTP URLs are invalid.
 - `input-map` is the map file to upload.
 
 ```
@@ -278,8 +283,12 @@ raygun-cli proguard <arguments>
 Minimal required arguments are:
 
 ```
-raygun-cli proguard --app-id=APP_ID --version=<app version> --path=<Path to mapping.txt file> --external-access-token=<EAT from your Raygun user account settings> --overwrite
+raygun-cli proguard --app-id=APP_ID --version=<app version> --path=<Path to mapping.txt file> --external-access-token=<EAT from your Raygun user account settings>
 ```
+
+Use `--overwrite` to replace an existing mapping. Omit the flag or use
+`--no-overwrite` to keep the existing mapping. The CLI reports success only
+for HTTP 200 with `true` or `Upload successful` in the response body.
 
 Example outputs:
 

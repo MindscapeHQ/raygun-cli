@@ -180,15 +180,13 @@ class SourcemapApi {
         );
       }
       final filename = entry['filename'] as String;
-      final url = Uri.tryParse(entry['url'] as String);
+      final url = parseSourcemapUri(entry['url'] as String);
       if (filename.trim().isEmpty ||
           filename.contains('/') ||
           filename.contains('\\')) {
         throw FormatException('URL map filename must be a basename: $filename');
       }
-      if (url == null ||
-          !['http', 'https'].contains(url.scheme) ||
-          url.host.isEmpty) {
+      if (url == null || !(url.isScheme('http') || url.isScheme('https'))) {
         throw FormatException(
           'URL map needs a full HTTP(S) URL for: $filename',
         );

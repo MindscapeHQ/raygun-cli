@@ -8,6 +8,14 @@ import 'package:raygun_cli/src/core/command_input.dart';
 String requestErrorMessage(Object error) =>
     error is ClientException ? error.message : error.toString();
 
+// Dart's HTTP header error includes the entire field, including the token.
+String _bearerHeader(String token) {
+  if (token.isEmpty || token.codeUnits.any((c) => c < 0x21 || c > 0x7e)) {
+    throw const UsageException('Invalid characters in bearer token');
+  }
+  return 'Bearer $token';
+}
+
 /// Decodes a Raygun response that must be a JSON object.
 Map<String, dynamic> decodeResponseObject(String body) {
   final result = jsonDecode(body);
@@ -25,7 +33,7 @@ class RaygunMultipartRequestBuilder {
   }
 
   RaygunMultipartRequestBuilder addBearerToken(String token) {
-    _request.headers['Authorization'] = 'Bearer $token';
+    _request.headers['Authorization'] = _bearerHeader(token);
     return this;
   }
 
@@ -61,7 +69,7 @@ class RaygunPostRequestBuilder {
   }
 
   RaygunPostRequestBuilder addBearerToken(String token) {
-    _request.headers['Authorization'] = 'Bearer $token';
+    _request.headers['Authorization'] = _bearerHeader(token);
     return this;
   }
 
