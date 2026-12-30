@@ -109,6 +109,13 @@ void main() {
             ['--platform=flutter', '--base-uri=$base'],
             'https://example.com/main.dart.js',
           ),
+        (
+          [
+            '--platform=flutter',
+            '--base-uri=https://example.com:8443/web/app?v=2',
+          ],
+          'https://example.com:8443/web/app/main.dart.js?v=2',
+        ),
         for (final uri in ['app://localhost/app.js', 'file:///app/main.js'])
           (['--uri=$uri'], uri),
         (

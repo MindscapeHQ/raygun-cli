@@ -8,6 +8,12 @@
 - BREAKING: Command `execute()` methods now return `Future<bool>` without
   terminating the process. Invalid local inputs and missing configuration throw
   `UsageException` instead of returning `false` or calling `exit()`.
+- Reject unexpected positional arguments in both the CLI and Dart commands
+  without echoing their values. Omit tokens and API keys from verbose logs.
+- Check upload and deployment responses before reporting success, including
+  dSYM rejections that return HTTP 200.
+- Validate Flutter base URIs before appending `main.dart.js` and handle base
+  paths with or without a trailing slash.
 
 ## 2.1.0
 

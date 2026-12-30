@@ -11,6 +11,7 @@ class Proguard {
   Proguard({required this.command, required this.verbose, required this.api});
 
   Future<bool> upload() async {
+    rejectPositionalArguments(command);
     final path = requireOption(command, 'path');
     final version = requireOption(command, 'version');
     final externalAccessToken = requireOption(command, 'external-access-token');
@@ -19,7 +20,6 @@ class Proguard {
 
     if (verbose) {
       print('app-id: $appId');
-      print('external-access-token: $externalAccessToken');
       print('path: $path');
       print('version: $version');
       print('overwrite: $overwrite');

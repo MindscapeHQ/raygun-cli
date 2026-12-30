@@ -46,7 +46,9 @@ class ProguardApi {
       print('Response: $responseBody');
       return false;
     } catch (e) {
-      print('Exception while uploading Proguard/R8 mapping file: $e');
+      print(
+        'Exception while uploading Proguard/R8 mapping file: ${requestErrorMessage(e)}',
+      );
       return false;
     }
   }

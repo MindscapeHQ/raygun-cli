@@ -15,10 +15,13 @@ class SourcemapFlutter extends SourcemapBase {
     if (command.option('uri') == null && command.option('base-uri') == null) {
       throw const UsageException('Provide either "uri" or "base-uri"');
     }
-    final uri = command.wasParsed('uri')
-        ? requireOption(command, 'uri')
-        : '${requireOption(command, 'base-uri')}main.dart.js';
-    requireHttpUrl(uri);
+    final explicit = command.wasParsed('uri');
+    var uri = requireOption(command, explicit ? 'uri' : 'base-uri');
+    final base = requireSourcemapUri(uri);
+    if (!explicit) {
+      final directory = base.path.endsWith('/') ? base.path : '${base.path}/';
+      uri = base.replace(path: '${directory}main.dart.js').toString();
+    }
     final path = command.wasParsed('input-map')
         ? requireOption(command, 'input-map')
         : 'build/web/main.dart.js.map';
@@ -26,7 +29,6 @@ class SourcemapFlutter extends SourcemapBase {
     final token = ConfigProp.token.load(command, verbose: verbose);
     if (verbose) {
       print('app-id: $appId');
-      print('token: $token');
       print('input-map: $path');
       print('uri: $uri');
     }

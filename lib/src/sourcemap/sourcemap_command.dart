@@ -74,13 +74,9 @@ class SourcemapCommand extends RaygunCommand {
       return true;
     }
 
+    rejectPositionalArguments(command);
     final bulkCommand = command.command;
     if (bulkCommand?.name == 'bulk-upload') {
-      if (bulkCommand!.rest.isNotEmpty) {
-        throw const UsageException(
-          'bulk-upload does not accept positional arguments',
-        );
-      }
       for (final option in [
         'platform',
         'uri',
@@ -92,7 +88,7 @@ class SourcemapCommand extends RaygunCommand {
           throw UsageException('--$option cannot be used with bulk-upload');
         }
       }
-      final path = bulkCommand.option('path');
+      final path = bulkCommand!.option('path');
       final urlMapPath = bulkCommand.option('url-map');
       if (path == null ||
           path.trim().isEmpty ||

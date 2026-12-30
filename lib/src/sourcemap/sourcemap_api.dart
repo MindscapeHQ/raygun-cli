@@ -59,14 +59,15 @@ class SourcemapApi {
         return false;
       }
 
-      final result = jsonDecode(body);
-      if (result is! Map<String, dynamic> ||
-          result['sourceMaps'] is! List ||
-          result['failures'] is! List) {
+      final result = decodeResponseObject(body);
+      if (result['sourceMaps'] is! List || result['failures'] is! List) {
         throw const FormatException('Invalid bulk upload response');
       }
       final uploaded = result['sourceMaps'] as List;
       final failures = result['failures'] as List;
+      if (uploaded.isEmpty && failures.isEmpty) {
+        throw const FormatException('Bulk upload returned no file results');
+      }
       if (uploaded.any((entry) => entry is! Map<String, dynamic>) ||
           failures.any(
             (entry) =>
@@ -234,6 +235,7 @@ class SourcemapApi {
       final responseBody = await response.stream.bytesToString();
 
       if (response.statusCode == 200) {
+        decodeResponseObject(responseBody);
         print('File uploaded successfully!');
         print('Result: $responseBody');
         return true;

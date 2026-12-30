@@ -17,7 +17,7 @@ Future<void> main(List<String> arguments) async {
     if (scenario == 'stream-error' || scenario == 'stream-error-created') {
       return MockClient.streaming((request, body) async {
         await body.drain<void>();
-        print('TEST REQUEST: ${request.method} ${request.url.path}');
+        print('TEST REQUEST: ${request.method}');
         return http.StreamedResponse(
           Stream<List<int>>.multi((controller) {
             controller.add(utf8.encode('{"partial":'));
@@ -31,10 +31,23 @@ Future<void> main(List<String> arguments) async {
       });
     }
     return MockClient((request) async {
-      print('TEST REQUEST: ${request.method} ${request.url.path}');
+      print('TEST REQUEST: ${request.method}');
+      final token = Platform.environment['CLI_TEST_EXPECT_TOKEN'];
+      final key = Platform.environment['CLI_TEST_EXPECT_KEY'];
+      if (token != null &&
+          request.headers['Authorization'] != 'Bearer $token') {
+        throw StateError('Unexpected deployment token');
+      }
+      if (key != null &&
+          !request.url.path.endsWith('/api-key/$key/deployments')) {
+        throw StateError('Unexpected deployment API key');
+      }
       switch (scenario) {
         case 'connection':
-          throw http.ClientException('Simulated connection failure');
+          throw http.ClientException(
+            'Simulated connection failure',
+            request.url,
+          );
         case 'timeout':
           throw TimeoutException('Simulated timeout');
         case 'unexpected':
@@ -125,8 +138,8 @@ class _LocalClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final forwarded = http.Request(request.method, uri)
-      ..headers.addAll(request.headers)
-      ..bodyBytes = await request.finalize().toBytes();
+      ..bodyBytes = await request.finalize().toBytes()
+      ..headers.addAll(request.headers);
     return client.send(forwarded);
   }
 

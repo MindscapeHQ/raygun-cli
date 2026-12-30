@@ -40,6 +40,7 @@ class SymbolsCommand extends RaygunCommand {
     required String appId,
     required String token,
   }) async {
+    rejectPositionalArguments(command);
     if (command.command?.name == 'upload') {
       final path = requireOption(command, 'path');
       final version = requireOption(command, 'version');

@@ -219,6 +219,18 @@ void main() {
         expect(result.stdout, isNot(contains('Error:')));
       });
 
+      test('${entry.key} keeps credentials out of verbose output', () async {
+        final result = await runCli([
+          '-v',
+          ...entry.value,
+        ], response: 'success');
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+        expect(output, contains('[VERBOSE] Resolved'));
+        expect(output, isNot(contains('test-token')));
+        expect(output, isNot(contains('test-key')));
+      });
+
       for (final (response, diagnostic) in [
         ('401', '401'),
         ('429', '429'),
@@ -237,6 +249,9 @@ void main() {
           expect(result.stdout, contains('TEST REQUEST:'));
           expect(result.stdout, contains(diagnostic));
           expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(output, isNot(contains('test-token')));
+          expect(output, isNot(contains('test-key')));
         });
       }
     }
@@ -258,6 +273,9 @@ void main() {
       ('deployments', 'malformed-created'),
       ('symbols upload', 'malformed'),
       ('sourcemap', 'malformed'),
+      ('dsym', 'malformed'),
+      for (final name in ['symbols upload', 'sourcemap', 'dsym'])
+        (name, 'invalid-shape'),
     ]) {
       test('$name fails without announcing success for $response', () async {
         final result = await runCli(invocations[name]!, response: response);
@@ -524,6 +542,10 @@ void main() {
             environment: {
               'RAYGUN_TOKEN': source == 'environment' ? 'env-token' : ' \t',
               'RAYGUN_API_KEY': source == 'environment' ? 'env-key' : ' \t',
+              'CLI_TEST_EXPECT_TOKEN': source == 'file'
+                  ? 'file-token'
+                  : 'env-token',
+              'CLI_TEST_EXPECT_KEY': source == 'file' ? 'file-key' : 'env-key',
             },
           );
           expect(
@@ -532,12 +554,6 @@ void main() {
             reason: '${result.stdout}\n${result.stderr}',
           );
           expect(result.stdout, contains('TEST REQUEST:'));
-          expect(
-            result.stdout,
-            contains(
-              'api-key/${source == 'file' ? 'file-key' : 'env-key'}/deployments',
-            ),
-          );
           expect(result.stdout, contains('401'));
           expect(result.stdout, isNot(contains('Usage: raygun-cli')));
         },
@@ -809,7 +825,12 @@ void main() {
       });
     }
 
-    for (final uri in ['https://', 'ftp://example.com/app.js']) {
+    for (final uri in [
+      'https://',
+      'ftp://example.com/app.js',
+      'file:relative.js',
+      'https://bad host/app.js',
+    ]) {
       test(
         'rejects invalid public URL $uri before sending a request',
         () async {

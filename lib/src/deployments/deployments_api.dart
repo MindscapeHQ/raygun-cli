@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
@@ -44,10 +42,21 @@ class DeploymentsApi {
       final responseBody = await response.stream.bytesToString();
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        final deployment = decodeResponseObject(responseBody);
+        for (final field in const [
+          'identifier',
+          'applicationIdentifier',
+          'version',
+        ]) {
+          final value = deployment[field];
+          if (value is! String || value.trim().isEmpty) {
+            throw FormatException(
+              'Invalid deployment response: missing or invalid $field',
+            );
+          }
+        }
         print('Success creating deployment: ${response.statusCode}');
-        print(
-          'Deployment identifier: ${jsonDecode(responseBody)['identifier']}',
-        );
+        print('Deployment identifier: ${deployment['identifier']}');
         return true;
       }
 
@@ -55,7 +64,7 @@ class DeploymentsApi {
       print('Response: $responseBody');
       return false;
     } catch (e) {
-      print('Exception while creating deployment: $e');
+      print('Exception while creating deployment: ${requestErrorMessage(e)}');
       return false;
     }
   }

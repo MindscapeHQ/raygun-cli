@@ -13,7 +13,7 @@ class SourcemapSingleFile extends SourcemapBase {
   @override
   Future<bool> upload() async {
     final uri = requireOption(command, 'uri');
-    requireHttpUrl(uri);
+    requireSourcemapUri(uri);
     final path = requireOption(command, 'input-map');
 
     final appId = ConfigProp.appId.load(command, verbose: verbose);
@@ -21,7 +21,6 @@ class SourcemapSingleFile extends SourcemapBase {
 
     if (verbose) {
       print('app-id: $appId');
-      print('token: $token');
       print('input-map: $path');
       print('uri: $uri');
     }

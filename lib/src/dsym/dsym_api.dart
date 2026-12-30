@@ -26,7 +26,8 @@ class DsymApi {
       final response = await httpClient.send(request);
       final responseBody = await response.stream.bytesToString();
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 &&
+          decodeResponseObject(responseBody)['Status'] == 'Success') {
         print('Success uploading dSYM file: ${response.statusCode}');
         print('Result: $responseBody');
         return true;
@@ -36,7 +37,7 @@ class DsymApi {
       print('Response: $responseBody');
       return false;
     } catch (e) {
-      print('Exception while uploading dSYM file: $e');
+      print('Exception while uploading dSYM file: ${requestErrorMessage(e)}');
       return false;
     }
   }

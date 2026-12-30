@@ -17,6 +17,7 @@ class Deployments {
 
   /// Notifies Raygun that a new deployment has been made.
   Future<bool> notify() async {
+    rejectPositionalArguments(command);
     final version = requireOption(command, 'version');
     final ownerName = command.option('owner-name');
     final emailAddress = command.option('email-address');
@@ -27,8 +28,6 @@ class Deployments {
     final token = ConfigProp.token.load(command, verbose: verbose);
 
     if (verbose) {
-      print('token: $token');
-      print('api-key: $apiKey');
       print('version: $version');
       print('owner-name: $ownerName');
       print('email-address: $emailAddress');

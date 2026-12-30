@@ -4,6 +4,19 @@ import 'package:http/http.dart';
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/command_input.dart';
 
+/// Omits the request URI, which can contain an API key or access token.
+String requestErrorMessage(Object error) =>
+    error is ClientException ? error.message : error.toString();
+
+/// Decodes a Raygun response that must be a JSON object.
+Map<String, dynamic> decodeResponseObject(String body) {
+  final result = jsonDecode(body);
+  if (result is! Map<String, dynamic>) {
+    throw const FormatException('Expected a JSON object from Raygun');
+  }
+  return result;
+}
+
 class RaygunMultipartRequestBuilder {
   late final MultipartRequest _request;
 

@@ -37,7 +37,7 @@ void main() {
     group('uploadSourcemap', () {
       test('returns true when upload is successful (200)', () async {
         final response = http.StreamedResponse(
-          Stream.value(utf8.encode('Upload successful')),
+          Stream.value(utf8.encode('{"fileName":"test_sourcemap.js.map"}')),
           200,
         );
 

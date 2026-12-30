@@ -69,10 +69,6 @@ Future<void> main(List<String> arguments) async {
   }
 
   final verbose = results.flag('verbose');
-  if (verbose) {
-    print('[VERBOSE] All arguments: ${results.arguments}');
-  }
-
   if (results.flag('help') || arguments.isEmpty) {
     printUsage(argParser);
     return;
@@ -88,17 +84,6 @@ Future<void> main(List<String> arguments) async {
       throw const UsageException('Unknown or missing command.');
     }
     if (!command.flag('help')) {
-      for (
-        ArgResults? parsed = results;
-        parsed != null;
-        parsed = parsed.command
-      ) {
-        if (parsed.rest.isNotEmpty) {
-          throw UsageException(
-            'Unexpected positional arguments: ${parsed.rest.join(' ')}',
-          );
-        }
-      }
       ConfigFile.setInstance(
         ConfigFile.load(
           explicitPath: results.option('config-file'),

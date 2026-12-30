@@ -28,7 +28,9 @@ void main() {
         testFile.writeAsStringSync('test dsym content');
 
         final response = http.StreamedResponse(
-          Stream.value(utf8.encode('Upload successful')),
+          Stream.value(
+            utf8.encode('{"Status":"Success","Message":"dSYM files uploaded"}'),
+          ),
           200,
         );
 

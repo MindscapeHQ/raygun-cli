@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
@@ -27,15 +28,23 @@ class SymbolsApi {
             .addFile('file', path)
             .build();
 
-    final response = await httpClient.send(request);
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      await response.stream.drain<void>();
-      print('Symbols file uploaded successfully: ${response.statusCode}');
-      return true;
-    } else {
-      print('Error uploading symbols file: ${response.statusCode}');
+    try {
+      final response = await httpClient.send(request);
       final responseBody = await response.stream.bytesToString();
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        // Legacy 201 responses can omit the body. The v3 200 response is JSON.
+        if (response.statusCode == 200 || responseBody.isNotEmpty) {
+          decodeResponseObject(responseBody);
+        }
+        print('Symbols file uploaded successfully: ${response.statusCode}');
+        return true;
+      }
+
+      print('Error uploading symbols file: ${response.statusCode}');
       print('Response body: $responseBody');
+      return false;
+    } catch (e) {
+      print('Exception while uploading symbols file: $e');
       return false;
     }
   }

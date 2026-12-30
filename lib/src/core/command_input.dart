@@ -12,6 +12,15 @@ class UsageException implements Exception {
   String toString() => message;
 }
 
+/// Rejects extra arguments without echoing potentially sensitive values.
+void rejectPositionalArguments(ArgResults command) {
+  for (ArgResults? args = command; args != null; args = args.command) {
+    if (args.rest.isNotEmpty) {
+      throw const UsageException('Unexpected positional arguments');
+    }
+  }
+}
+
 /// Reads a required option, rejecting missing and whitespace-only values.
 String requireOption(ArgResults command, String name) {
   final value = command.wasParsed(name) ? command.option(name) : null;
@@ -35,12 +44,20 @@ File requireInputFile(String path) {
   return file;
 }
 
-/// Checks a sourcemap's public URL before attempting an upload.
-void requireHttpUrl(String value) {
+/// Validates a hosted script URL or an absolute URI from an app runtime.
+Uri requireSourcemapUri(String value) {
+  const invalid = UsageException(
+    'Provide a full HTTP(S) URL or absolute app URI',
+  );
   final uri = Uri.tryParse(value);
-  if (uri == null ||
-      !['http', 'https'].contains(uri.scheme) ||
-      uri.host.isEmpty) {
-    throw const UsageException('Provide a full HTTP(S) URL for "--uri"');
+  if (uri == null || !uri.hasScheme || value.contains(RegExp(r'\s'))) {
+    throw invalid;
   }
+  if (uri.isScheme('file')) {
+    // Uri.parse normalizes even file:relative.js to an absolute path.
+    if (!value.startsWith('/', 'file:'.length)) throw invalid;
+  } else if (uri.host.isEmpty || uri.isScheme('ftp')) {
+    throw invalid;
+  }
+  return uri;
 }
