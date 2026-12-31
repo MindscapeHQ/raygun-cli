@@ -45,6 +45,24 @@ Future<void> main(List<String> arguments) async {
       switch (scenario) {
         case 'echo-error':
           return http.Response('Rejected test-token test-key', 401);
+        case 'escaped-error':
+          return http.Response(
+            r'{"title":"test\u002dtoken","detail":"test\u002dkey"}',
+            401,
+          );
+        case 'escaped-key':
+          return http.Response(r'{"title":"test\u002dkey"}', 403);
+        case 'unrecognized-error':
+          return http.Response('private server context', 500);
+        case 'dsym-missing-message':
+          return http.Response('{"Status":"Success"}', 200);
+        case 'dsym-invalid-message':
+          return http.Response('{"Status":"Success","Message":42}', 200);
+        case 'dsym-escaped-error':
+          return http.Response(
+            r'{"Status":"Failure","Message":"test\u002dtoken"}',
+            200,
+          );
         case 'echo-malformed':
           return http.Response('not JSON: test-token', 200);
         case 'echo-success':
