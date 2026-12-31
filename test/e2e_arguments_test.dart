@@ -217,6 +217,12 @@ void main() {
         );
         expect(result.stdout, contains('TEST REQUEST:'));
         expect(result.stdout, isNot(contains('Error:')));
+        if (entry.key == 'deployments') {
+          expect(
+            result.stdout,
+            contains('Deployment identifier: deployment-123'),
+          );
+        }
       });
 
       test('${entry.key} keeps credentials out of verbose output', () async {
@@ -262,6 +268,24 @@ void main() {
         });
       }
     }
+
+    test(
+      'symbols list shows the ID needed to delete a specific file',
+      () async {
+        final result = await runCli(
+          invocations['symbols list']!,
+          response: 'symbols-populated',
+        );
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('app.android-arm64.symbols'));
+        expect(result.stdout, contains('Identifier: symbol-123'));
+        expect(result.stdout, contains('App Version: 1.2.3'));
+      },
+    );
 
     test('dSYM exits 1 when HTTP 200 reports a failed upload', () async {
       final result = await runCli(
@@ -442,6 +466,21 @@ void main() {
         expect(result.stdout, contains('app.js: Invalid source file'));
       },
     );
+
+    test('bulk upload reports both errors for one duplicate URL', () async {
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+        '[{"filename":"app.js.map","url":"https://example.com/app.js"},'
+        '{"filename":"app.js","url":"https://example.com/app.js"}]',
+      );
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'duplicate-url',
+      );
+      expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('Uploaded: 1;'));
+      expect(result.stdout, contains('app.js: urlmap contains duplicate url'));
+      expect(result.stdout, contains('app.js: app.js does not have a url'));
+    });
   });
 
   group('E2E: HTTP request safety', () {

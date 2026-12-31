@@ -86,6 +86,20 @@ Future<void> main(List<String> arguments) async {
           return http.Response.bytes([0xff], 200);
         case 'invalid-shape':
           return http.Response('true', 200);
+        case 'symbols-populated':
+          return http.Response(
+            '[{"identifier":"symbol-123","applicationIdentifier":"test-app",'
+            '"name":"app.android-arm64.symbols","version":"1.2.3"}]',
+            200,
+          );
+        case 'duplicate-url':
+          return http.Response(
+            '{"sourceMaps":[{"fileName":"app.js.map"}],"failures":['
+            '{"fileName":"app.js","reason":"urlmap contains duplicate url '
+            'https://example.com/app.js. Mapping from app.js will be ignored."},'
+            '{"fileName":"app.js","reason":"app.js does not have a url in the urlmap."}]}',
+            200,
+          );
         case 'partial':
           return http.Response(
             '{"sourceMaps":[{"fileName":"app.js.map"}],'
