@@ -24,8 +24,8 @@ class DsymApi {
     ).addFile('DsymFile', path).build();
 
     try {
-      final response = await httpClient.send(request);
-      final responseBody = await response.stream.bytesToString();
+      final response = await sendRaygunRequest(httpClient, request);
+      final responseBody = await readResponseBody(response);
 
       final result = response.statusCode == 200
           ? decodeResponseObject(responseBody)

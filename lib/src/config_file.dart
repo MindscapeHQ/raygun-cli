@@ -117,7 +117,9 @@ class ConfigFile {
 
   static DotEnv _read(String path) {
     try {
-      return DotEnv(quiet: true)..load([requireInputFile(path).path]);
+      // DotEnv converts paths to URIs, which would collapse link/.. too early.
+      final resolved = requireInputFile(path).resolveSymbolicLinksSync();
+      return DotEnv(quiet: true)..load([resolved]);
     } on FileSystemException catch (e) {
       throw UsageException('Cannot read config file "$path": ${e.message}');
     } on FormatException catch (e) {
@@ -173,7 +175,9 @@ class ConfigFile {
   /// `Platform.environment`.
   static String? _defaultStopDir([Map<String, String>? environmentOverride]) {
     final src = environmentOverride ?? Platform.environment;
-    final home = src['HOME'] ?? src['USERPROFILE'];
-    return (home != null && home.isNotEmpty) ? home : null;
+    for (final home in [src['HOME'], src['USERPROFILE']]) {
+      if (home != null && home.trim().isNotEmpty) return home;
+    }
+    return null;
   }
 }

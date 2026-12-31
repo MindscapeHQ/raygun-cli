@@ -114,9 +114,22 @@ in request URLs. The CLI rejects identifiers containing the active token and
 checks `.env` identifiers against both file and environment tokens.
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
+
+File uploads time out after 15 minutes without progress. Each chunk the HTTP
+client reads from the upload restarts that timer, so a large upload can take
+longer than 15 minutes. Other requests allow 60 seconds of inactivity before
+response headers arrive. All responses allow 60 seconds between chunks.
+
+On timeout, the CLI exits with `1` without retrying. For embedded Dart callers,
+the CLI signals cancellation of the individual request and leaves the shared
+client open. Custom HTTP clients must support `http.Abortable` to stop the transfer.
+Check Raygun before repeating a write because the server may have applied it.
+
 Use `raygun-cli --version` on its own to print the CLI version. Only
 `deployments`, `symbols upload` and `proguard` accept an application version.
 Application IDs, symbol IDs and API keys must each fit in one URL path segment.
+Use readable files or symlinks to readable files for uploads and configuration.
+The CLI rejects named pipes with exit code `2` without waiting for a writer.
 
 The CLI validates `sourcemap bulk-upload` archives locally. Invalid input causes
 the CLI to exit with `2` before sending a request. Raygun validates the contents
@@ -158,13 +171,11 @@ priority (highest first):
 
 ##### Config file
 
-`raygun-cli` can read its configuration from a standard `.env` file. By
-default, it looks for a `.env` in the current working directory and, if not
-found, walks up parent directories until it finds one — stopping at your home
-directory (`$HOME` / `%USERPROFILE%`). If neither is set (e.g. in some
-sandboxed CI runners or minimal containers), discovery is restricted to the
-current directory only; pass `--config-file=<path>` for an explicit override
-in those environments.
+`raygun-cli` looks for a `.env` in the current working directory, then searches
+parent directories up to your home directory. It uses `$HOME` or, if that's
+unset or blank, `%USERPROFILE%`. If both are unset or blank, the CLI checks
+only the current directory. Use `--config-file=<path>` to select a file
+directly. The CLI follows symlinks in that path before resolving `..` on Unix.
 
 > ⚠️ A `.env` typically contains secrets — make sure to add it to your
 > `.gitignore` to avoid committing tokens to source control.
@@ -261,8 +272,9 @@ applies: CLI argument > environment variable > `.env` file.
   successful uploads when other files fail.
 
 Use `raygun-cli sourcemap bulk-upload --help` for usage. Bulk upload does not
-accept the single-file/Flutter options `--platform`, `--input-map`, `--uri`,
-`--base-uri`, or `--src`. It does not automatically retry or split archives.
+accept `--platform`, `--input-map`, `--uri`, or `--base-uri`. To upload source
+files, include them in the ZIP. The CLI rejects `--src` (`-s`), which previously
+had no effect. The CLI doesn't automatically retry or split archives.
 
 ##### Flutter Sourcemaps
 
@@ -271,8 +283,8 @@ To upload Flutter web sourcemaps to [raygun.com](https://raygun.com), navigate t
 The `input-map` argument is optional for Flutter web projects. 
 `raygun-cli` will try to find the `main.dart.js.map` file in `build/web/main.dart.js.map` automatically.
 
-Use `--uri` for the full script URI or `--base-uri` for the directory that
-contains `main.dart.js`. For example, `--base-uri=https://example.com/web`
+Choose one: `--uri` for the full script URI or the Flutter-only `--base-uri`
+for the directory that contains `main.dart.js`. For example, `--base-uri=https://example.com/web`
 and `--base-uri=https://example.com/web/` both select
 `https://example.com/web/main.dart.js`.
 
@@ -375,6 +387,9 @@ raygun-cli symbols <subcommand> <arguments>
 - `upload`: Upload a symbols file.
 - `list`: List uploaded symbols files.
 - `delete`: Delete an uploaded symbols file.
+
+Only `upload` accepts `--path` and `--version`. Only `delete` accepts `--id`.
+If you mix these options, the CLI exits with `2` before sending a request.
 
 **Upload subcommand**
 

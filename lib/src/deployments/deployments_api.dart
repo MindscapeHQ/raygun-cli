@@ -39,8 +39,8 @@ class DeploymentsApi {
     ).addBearerToken(token).addJsonBody(payload).build();
 
     try {
-      final response = await httpClient.send(request);
-      final responseBody = await response.stream.bytesToString();
+      final response = await sendRaygunRequest(httpClient, request);
+      final responseBody = await readResponseBody(response);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final deployment = decodeResponseObject(responseBody);

@@ -63,8 +63,12 @@ String requireOption(ArgResults command, String name) {
 /// Checks that a local input file exists and can be read before sending it.
 File requireInputFile(String path) {
   final file = File(path);
-  if (!file.existsSync()) {
+  final type = FileSystemEntity.typeSync(path);
+  if (type == FileSystemEntityType.notFound) {
     throw UsageException('File not found: $path');
+  }
+  if (type != FileSystemEntityType.file) {
+    throw UsageException('Expected a regular file: $path');
   }
   try {
     file.openSync().closeSync();

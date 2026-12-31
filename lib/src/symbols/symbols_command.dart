@@ -41,7 +41,16 @@ class SymbolsCommand extends RaygunCommand {
     required String token,
   }) async {
     validateArguments(command);
-    if (command.command?.name == 'upload') {
+    final subcommand = command.command?.name;
+    final options = command.options;
+    if (subcommand != 'delete' && options.contains('id')) {
+      throw const UsageException('--id requires symbols delete');
+    }
+    if (subcommand != 'upload' &&
+        (options.contains('path') || options.contains('version'))) {
+      throw const UsageException('--path and --version require symbols upload');
+    }
+    if (subcommand == 'upload') {
       final path = requireOption(command, 'path');
       final version = requireOption(command, 'version');
       return api.uploadSymbols(
@@ -52,11 +61,11 @@ class SymbolsCommand extends RaygunCommand {
       );
     }
 
-    if (command.command?.name == 'list') {
+    if (subcommand == 'list') {
       return api.listSymbols(appId: appId, token: token);
     }
 
-    if (command.command?.name == 'delete') {
+    if (subcommand == 'delete') {
       return api.deleteSymbols(
         appId: appId,
         token: token,

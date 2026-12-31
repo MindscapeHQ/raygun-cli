@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
@@ -29,7 +30,10 @@ void main() {
       final result = await Process.run(Platform.resolvedExecutable, [
         'compile',
         'exe',
-        if (source == controlledCliEntry) '-Dno_default_http_client=true',
+        if (source == controlledCliEntry) ...[
+          '-Dno_default_http_client=true',
+          '-Draygun.httpTimeoutSeconds=1',
+        ],
         source,
         '-o',
         binary,
@@ -814,7 +818,106 @@ void main() {
     }
   });
 
+  Future<ProcessResult> runBounded(
+    List<String> args, {
+    HttpServer? server,
+    String? scenario,
+  }) async {
+    final child = await Process.start(
+      controlledCliBinary,
+      args,
+      workingDirectory: tempDir.path,
+      environment: {
+        'CLI_TEST_RESPONSE': ?scenario,
+        if (server != null)
+          'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}',
+      },
+      includeParentEnvironment: false,
+    );
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    try {
+      final code = await child.exitCode.timeout(const Duration(seconds: 5));
+      return ProcessResult(child.pid, code, await output, await errors);
+    } finally {
+      child.kill();
+      await child.exitCode;
+    }
+  }
+
   group('E2E: natural process termination', () {
+    for (final scenario in ['stalled-upload', 'slow-upload']) {
+      test('embedded dSYM $scenario preserves the shared client', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        File(
+          p.join(tempDir.path, 'dsym.zip'),
+        ).writeAsBytesSync(Uint8List(8 * 65536));
+        var uploads = 0;
+        var complete = false;
+        server.listen((request) async {
+          if (request.method == 'GET') {
+            request.response.write('available');
+          } else {
+            uploads++;
+            try {
+              await request.drain<void>();
+              complete = true;
+            } on IOException {
+              return;
+            }
+            request.response.write('{"Status":"Success","Message":"Uploaded"}');
+          }
+          await request.response.close();
+        });
+        final result = await runBounded(
+          invocations['dsym']!,
+          server: server,
+          scenario: scenario,
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+        expect(uploads, 1);
+        expect(output, contains('Shared client: available'));
+        final stalled = scenario == 'stalled-upload';
+        expect(
+          output,
+          contains('Upload returned: ${!stalled}'),
+          reason: output,
+        );
+        if (stalled) expect(output, contains('timed out'));
+        expect(complete, !stalled, reason: output);
+      });
+    }
+
+    for (final (name, stall) in [
+      ('deployments', 'headers'),
+      ('proguard', 'body'),
+    ]) {
+      test('$name times out on stalled $stall without retrying', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        var requests = 0;
+        server.listen((request) async {
+          requests++;
+          await request.drain<void>();
+          if (stall == 'body') {
+            request.response.write('tr');
+            await request.response.flush();
+          }
+        });
+        final result = await runBounded(invocations[name]!, server: server);
+        expect(requests, 1);
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('timed out'));
+        expect(result.stdout, isNot(contains('Success')));
+      });
+    }
+
     for (final (scenario, expectedCode) in [
       ('success', 0),
       ('rejected', 1),
@@ -837,35 +940,22 @@ void main() {
           );
           await request.response.close();
         });
-        final child = await Process.start(
-          controlledCliBinary,
+        final result = await runBounded(
           invocations['deployments']!
               .where(
                 (arg) => scenario != 'usage' || !arg.startsWith('--token='),
               )
               .toList(),
-          workingDirectory: tempDir.path,
-          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
-          includeParentEnvironment: false,
+          server: server,
         );
-        final output = child.stdout.transform(utf8.decoder).join();
-        final errors = child.stderr.transform(utf8.decoder).join();
-        try {
-          final code = await child.exitCode.timeout(
-            const Duration(seconds: 10),
-          );
-          expect(
-            code,
-            expectedCode,
-            reason: '${await output}\n${await errors}',
-          );
-          expect(requests, scenario == 'usage' ? 0 : 1);
-          if (scenario == 'success') {
-            expect(await output, contains('loopback-deployment'));
-          }
-        } finally {
-          child.kill();
-          await child.exitCode;
+        expect(
+          result.exitCode,
+          expectedCode,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(requests, scenario == 'usage' ? 0 : 1);
+        if (scenario == 'success') {
+          expect(result.stdout, contains('loopback-deployment'));
         }
       });
     }
@@ -995,6 +1085,68 @@ void main() {
   });
 
   group('E2E: validation before requests', () {
+    for (final (name, option) in [
+      ('symbols upload', '--id=other'),
+      ('symbols list', '--id=other'),
+      for (final name in ['symbols delete', 'symbols list']) ...[
+        (name, '--path=app.symbols'),
+        (name, '--version=1.2.3'),
+      ],
+      ('sourcemap', '--src=app.js'),
+      ('sourcemap', '--base-uri=https://other.example.com/'),
+      ('flutter sourcemap', '-s'),
+      ('flutter sourcemap', '--uri=https://other.example.com/app.js'),
+    ]) {
+      test('$name rejects incompatible $option', () async {
+        final result = await runCli([
+          ...invocations[name]!,
+          option,
+          if (option == '-s') 'app.js',
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final (filename, name) in [
+      ('.env', 'symbols list'),
+      ('mapping.txt', 'proguard'),
+    ]) {
+      test(
+        'rejects a named pipe at $filename without waiting for a writer',
+        () async {
+          final file = File(p.join(tempDir.path, filename));
+          if (file.existsSync()) file.deleteSync();
+          final pipe = await Process.run('mkfifo', [file.path]);
+          expect(pipe.exitCode, 0, reason: '${pipe.stderr}');
+          final result = await runBounded(invocations[name]!);
+          expect(
+            result.exitCode,
+            2,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        },
+        skip: Platform.isWindows,
+      );
+    }
+
+    test('accepts a symbolic link to a regular upload file', () async {
+      final path = p.join(tempDir.path, 'mapping.txt');
+      File(path).renameSync('$path.real');
+      Link(path).createSync('$path.real');
+      final result = await runCli(
+        invocations['proguard']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('TEST REQUEST: POST'));
+    }, skip: Platform.isWindows);
+
     for (final args in [
       ['symbols', 'delete', '--id', '--token=CANARY', '--app-id=test'],
       ['symbols', 'delete', '--id', '--help', '--app-id=test'],
@@ -1292,6 +1444,27 @@ void main() {
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       expect(result.stdout, contains('TEST REQUEST:'));
       expect(result.stdout, contains('Uploaded: 2; failed: 0'));
+    });
+
+    test('rejects a macOS ZIP symlink before upload', () async {
+      final archive = Archive()
+        ..add(ArchiveFile.symlink('app.js', 'other.js'))
+        ..add(ArchiveFile.string('app.js.map', '{}'));
+      final bytes = ZipEncoder().encodeBytes(archive);
+      // The last six bytes contain the central directory offset and empty comment length.
+      final directory = ByteData.sublistView(
+        bytes,
+      ).getUint32(bytes.length - 6, Endian.little);
+      expect(bytes[directory + 5], 3);
+      bytes[directory + 5] = 19; // macOS creator, same POSIX mode bits.
+      File(p.join(tempDir.path, 'sources.zip')).writeAsBytesSync(bytes);
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 2, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('symbolic links'));
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
     });
 
     test('rejects truncated ZIP64 metadata with exit 2', () async {

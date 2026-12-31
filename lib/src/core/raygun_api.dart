@@ -1,8 +1,83 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart';
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/command_input.dart';
+
+const _httpTimeout = Duration(
+  seconds: int.fromEnvironment('raygun.httpTimeoutSeconds', defaultValue: 60),
+);
+const _uploadTimeout = Duration(
+  seconds: int.fromEnvironment('raygun.httpTimeoutSeconds', defaultValue: 900),
+);
+
+/// Tracks progress as the transport consumes the body, without buffering it.
+mixin RaygunRequest on BaseRequest implements Abortable {
+  final _abort = Completer<void>();
+  final _idle = Stopwatch();
+
+  @override
+  Future<void> get abortTrigger => _abort.future;
+
+  @override
+  ByteStream finalize() => ByteStream(
+    super.finalize().takeWhile((chunk) {
+      if (_abort.isCompleted) return false;
+      if (chunk.isNotEmpty) _idle.reset();
+      return true;
+    }),
+  );
+}
+
+class RaygunMultipartRequest = MultipartRequest with RaygunRequest;
+class RaygunPostRequest = Request with RaygunRequest;
+
+/// Abort only this request on inactivity. Bound the caller's wait even if a
+/// custom client ignores the abort signal or is still opening the connection.
+Future<StreamedResponse> sendRaygunRequest(
+  Client client,
+  RaygunRequest request,
+) async {
+  final limit = request is RaygunMultipartRequest && request.files.isNotEmpty
+      ? _uploadTimeout
+      : _httpTimeout;
+  final timeout = Completer<StreamedResponse>();
+  late Timer timer;
+  void checkProgress() {
+    final remaining = limit - request._idle.elapsed;
+    if (remaining > Duration.zero) {
+      timer = Timer(remaining, checkProgress);
+      return;
+    }
+    timeout.completeError(
+      TimeoutException('Request timed out waiting for Raygun'),
+    );
+    request._abort.complete();
+  }
+
+  request._idle.start();
+  timer = Timer(limit, checkProgress);
+  try {
+    return await Future.any([client.send(request), timeout.future]);
+  } finally {
+    timer.cancel();
+    request._idle.stop();
+  }
+}
+
+/// Allows a slow response to keep streaming as long as data keeps arriving.
+Future<String> readResponseBody(StreamedResponse response) => response.stream
+    .timeout(
+      _httpTimeout,
+      onTimeout: (sink) {
+        sink.addError(
+          TimeoutException('Request timed out reading the response'),
+        );
+      },
+    )
+    .transform(utf8.decoder)
+    .join();
 
 /// Omits request URLs, parser source excerpts and reflected credentials.
 String safeDiagnostic(Object value, String token, {String? apiKey}) {
@@ -76,10 +151,10 @@ Map<String, dynamic> decodeResponseObject(String body) {
 }
 
 class RaygunMultipartRequestBuilder {
-  late final MultipartRequest _request;
+  late final RaygunMultipartRequest _request;
 
   RaygunMultipartRequestBuilder(String url, String requestType) {
-    _request = MultipartRequest(requestType, Uri.parse(url))
+    _request = RaygunMultipartRequest(requestType, Uri.parse(url))
       ..followRedirects = false;
   }
 
@@ -120,16 +195,17 @@ class RaygunMultipartRequestBuilder {
     return this;
   }
 
-  MultipartRequest build() {
+  RaygunMultipartRequest build() {
     return _request;
   }
 }
 
 class RaygunPostRequestBuilder {
-  late final Request _request;
+  late final RaygunPostRequest _request;
 
   RaygunPostRequestBuilder(String url) {
-    _request = Request('POST', Uri.parse(url))..followRedirects = false;
+    _request = RaygunPostRequest('POST', Uri.parse(url))
+      ..followRedirects = false;
   }
 
   RaygunPostRequestBuilder addBearerToken(String token) {
@@ -143,7 +219,7 @@ class RaygunPostRequestBuilder {
     return this;
   }
 
-  Request build() {
+  RaygunPostRequest build() {
     return _request;
   }
 }

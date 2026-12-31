@@ -30,8 +30,8 @@ class SymbolsApi {
             .build();
 
     try {
-      final response = await httpClient.send(request);
-      final responseBody = await response.stream.bytesToString();
+      final response = await sendRaygunRequest(httpClient, request);
+      final responseBody = await readResponseBody(response);
       if (response.statusCode == 200 || response.statusCode == 201) {
         // Legacy 201 responses can omit the body. The v3 200 response is JSON.
         if (response.statusCode == 200 || responseBody.isNotEmpty) {
@@ -67,9 +67,9 @@ class SymbolsApi {
     ).addBearerToken(token).build();
 
     try {
-      final response = await httpClient.send(request);
+      final response = await sendRaygunRequest(httpClient, request);
       if (response.statusCode == 200) {
-        final string = await response.stream.bytesToString();
+        final string = await readResponseBody(response);
         final listItems = jsonDecode(string) as List<dynamic>;
         for (final item in listItems) {
           requireResponseFields(item, const ['name', 'identifier', 'version']);
@@ -108,7 +108,7 @@ class SymbolsApi {
     ).addBearerToken(token).build();
 
     try {
-      final response = await httpClient.send(request);
+      final response = await sendRaygunRequest(httpClient, request);
       if (response.statusCode == 204) {
         print('Deleted: $id');
         return true;

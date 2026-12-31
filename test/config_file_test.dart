@@ -161,6 +161,18 @@ void main() {
         expect(cfg.path, envPath);
       });
 
+      for (final home in ['', '  ']) {
+        test('uses USERPROFILE when HOME is "$home"', () {
+          final envPath = writeEnv(tempDir, 'RAYGUN_APP_ID=found\n');
+          final start = Directory(p.join(tempDir.path, 'sub'))..createSync();
+          final cfg = ConfigFile.load(
+            startDir: start.path,
+            environmentOverride: {'HOME': home, 'USERPROFILE': tempDir.path},
+          );
+          expect(cfg.path, envPath);
+        });
+      }
+
       test(
         'verbose mode prints the "restricting to current directory" hint',
         () {
@@ -211,6 +223,22 @@ void main() {
           overrideDir.deleteSync(recursive: true);
         }
       });
+
+      test('follows a symlink before resolving the parent directory', () {
+        final target = Directory(p.join(tempDir.path, 'target'))..createSync();
+        final nested = Directory(p.join(target.path, 'nested'))..createSync();
+        final link = Link(p.join(tempDir.path, 'link'))
+          ..createSync(nested.path);
+        writeEnv(tempDir, 'RAYGUN_APP_ID=wrong');
+        writeEnv(target, 'RAYGUN_APP_ID=expected');
+
+        final path = p.join(link.path, '..', '.env');
+        expect(File(path).readAsStringSync(), 'RAYGUN_APP_ID=expected');
+        expect(
+          ConfigFile.load(explicitPath: path)['RAYGUN_APP_ID'],
+          'expected',
+        );
+      }, skip: Platform.isWindows);
 
       test('exits with code 2 when explicit path is missing', () async {
         final result = await Process.run(Platform.resolvedExecutable, [

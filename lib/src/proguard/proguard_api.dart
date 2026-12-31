@@ -34,8 +34,8 @@ class ProguardApi {
     final request = builder.build();
 
     try {
-      final response = await httpClient.send(request);
-      final responseBody = await response.stream.bytesToString();
+      final response = await sendRaygunRequest(httpClient, request);
+      final responseBody = await readResponseBody(response);
 
       if (response.statusCode == 200) {
         try {
