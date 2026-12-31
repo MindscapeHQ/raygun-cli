@@ -50,12 +50,25 @@ class ProguardApi {
         print(
           'Success uploading Proguard/R8 mapping file: ${response.statusCode}',
         );
-        print('Result: $responseBody');
+        print('Result: true');
         return true;
       }
 
       print('Error uploading Proguard/R8 mapping file: ${response.statusCode}');
-      print('Response: ${safeDiagnostic(responseBody, token)}');
+      if (response.statusCode == 400 &&
+          responseBody == 'File must have .txt extension') {
+        print('Response: File must have .txt extension');
+      } else if (response.statusCode == 400 &&
+          responseBody.startsWith('File $version already exists.')) {
+        print(
+          safeDiagnostic(
+            'File $version already exists. Use --overwrite to replace it.',
+            token,
+          ),
+        );
+      } else {
+        printResponseError(responseBody, token);
+      }
       return false;
     } catch (e) {
       print(

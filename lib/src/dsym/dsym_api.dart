@@ -27,14 +27,20 @@ class DsymApi {
       final response = await httpClient.send(request);
       final responseBody = await response.stream.bytesToString();
 
-      if (response.statusCode == 200 &&
-          decodeResponseObject(responseBody)['Status'] == 'Success') {
+      final result = response.statusCode == 200
+          ? decodeResponseObject(responseBody)
+          : null;
+      if (result?['Status'] == 'Success' && result?['Message'] is String) {
         print('Success uploading dSYM file: ${response.statusCode}');
         return true;
       }
 
       print('Error uploading dSYM file: ${response.statusCode}');
-      print('Response: ${safeDiagnostic(responseBody, token)}');
+      if (result == null) {
+        printResponseError(responseBody, token);
+      } else if (result['Status'] == 'Failure' && result['Message'] is String) {
+        print(safeDiagnostic(result['Message'], token));
+      }
       return false;
     } catch (e) {
       print('Exception while uploading dSYM file: ${safeDiagnostic(e, token)}');

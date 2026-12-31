@@ -108,6 +108,10 @@ The unreleased exit-code contract applies to every command:
 
 A missing token or a bearer token containing a newline returns `2`. If Raygun
 rejects the supplied token, the CLI returns `1`.
+
+Keep tokens out of application IDs, symbol IDs and API keys. These values go
+in request URLs. The CLI rejects identifiers containing the active token and
+checks `.env` identifiers against both file and environment tokens.
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
 Use `raygun-cli --version` on its own to print the CLI version. Only
@@ -304,9 +308,9 @@ raygun-cli proguard --app-id=APP_ID --version=1.2.3 --path=mapping.txt
 ```
 
 Use `--overwrite` to replace an existing mapping. Omit the flag or use
-`--no-overwrite` to keep the existing mapping. The CLI reports success only
-when Raygun returns HTTP 200 with the JSON boolean `true`. Any other response
-causes the CLI to exit with `1`.
+`--no-overwrite` to keep the existing mapping. Neither flag takes a value.
+The CLI reports success only when Raygun returns HTTP 200 with the JSON
+boolean `true`. Any other response causes the CLI to exit with `1`.
 
 Example outputs:
 
@@ -321,7 +325,7 @@ Mapping file for version already exists:
 
 Uploading: <somewhere>/mapping.txt
 Error uploading Proguard/R8 mapping file: 400
-Response: File 1.2.3.5 already exists. Please set overwrite=true if you really want to overwrite it.
+File 1.2.3.5 already exists. Use --overwrite to replace it.
 
 Invalid file extension:
 
@@ -339,7 +343,8 @@ for your build:
 raygun-cli dsym --app-id=APP_ID --path=app.dSYM.zip
 ```
 
-The upload succeeds only when Raygun returns HTTP 200 and `Status: Success`.
+The upload succeeds only when Raygun returns HTTP 200 with `Status` set to
+`Success` and a string `Message`.
 If Raygun rejects the archive, the CLI exits with `1` even on HTTP 200.
 
 Example outputs:
@@ -354,7 +359,7 @@ Invalid dSYM file:
 
 Uploading: <somewhere>/invalid.zip
 Error uploading dSYM file: 200
-Response: {"Status":"Failure","Message":"No dSYM file found"}
+No dSYM file found
 ```
 
 #### Flutter obfuscation symbols
