@@ -25,7 +25,7 @@ class SourcemapApi {
   }) async {
     requirePathSegment('app-id', appId, token);
     final Set<String> filenames;
-    final http.MultipartRequest request;
+    final RaygunMultipartRequest request;
     try {
       filenames = _bulkFilenames(path);
       final urlMap = _readBulkUrlMap(urlMapPath, filenames);

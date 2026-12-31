@@ -115,10 +115,14 @@ checks `.env` identifiers against both file and environment tokens.
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
 
-The CLI waits up to 15 minutes for response headers on file uploads and 60
-seconds on other requests. This includes connecting and sending the request.
-While reading a response, the CLI allows up to 60 seconds between chunks.
-On timeout, it closes the connection and exits with `1` without retrying.
+File uploads time out after 15 minutes without progress. Each chunk the HTTP
+client reads from the upload restarts that timer, so a large upload can take
+longer than 15 minutes. Other requests allow 60 seconds of inactivity before
+response headers arrive. All responses allow 60 seconds between chunks.
+
+On timeout, the CLI exits with `1` without retrying. For embedded Dart callers,
+the CLI signals cancellation of the individual request and leaves the shared
+client open. Custom HTTP clients must support `http.Abortable` to stop the transfer.
 Check Raygun before repeating a write because the server may have applied it.
 
 Use `raygun-cli --version` on its own to print the CLI version. Only

@@ -4,8 +4,9 @@
   files, and symbolic links in bulk sourcemap ZIPs created on macOS.
 - Follow symlinks before resolving `..` in Unix config paths. Fall back to
   `USERPROFILE` when `HOME` is blank.
-- Stop waiting for stalled HTTP requests and responses. The CLI exits with
-  `1` and doesn't retry writes automatically.
+- Cancel stalled requests without closing a Dart caller's shared HTTP client.
+  Uploads can continue past 15 minutes while data keeps moving. On timeout,
+  the CLI exits with `1` and doesn't retry writes automatically.
 - Reject ambiguous request targets and misplaced global `--version` flags
   before sending requests. Require complete bulk results and valid fields in
   sourcemap and Flutter symbol responses before reporting success.
