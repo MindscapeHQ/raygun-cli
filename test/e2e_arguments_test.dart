@@ -821,12 +821,14 @@ void main() {
   Future<ProcessResult> runBounded(
     List<String> args, {
     HttpServer? server,
+    String? scenario,
   }) async {
     final child = await Process.start(
       controlledCliBinary,
       args,
       workingDirectory: tempDir.path,
       environment: {
+        'CLI_TEST_RESPONSE': ?scenario,
         if (server != null)
           'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}',
       },
@@ -844,6 +846,50 @@ void main() {
   }
 
   group('E2E: natural process termination', () {
+    for (final scenario in ['stalled-upload', 'slow-upload']) {
+      test('embedded dSYM $scenario preserves the shared client', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        File(
+          p.join(tempDir.path, 'dsym.zip'),
+        ).writeAsBytesSync(Uint8List(8 * 65536));
+        var uploads = 0;
+        var complete = false;
+        server.listen((request) async {
+          if (request.method == 'GET') {
+            request.response.write('available');
+          } else {
+            uploads++;
+            try {
+              await request.drain<void>();
+              complete = true;
+            } on IOException {
+              return;
+            }
+            request.response.write('{"Status":"Success","Message":"Uploaded"}');
+          }
+          await request.response.close();
+        });
+        final result = await runBounded(
+          invocations['dsym']!,
+          server: server,
+          scenario: scenario,
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+        expect(uploads, 1);
+        expect(output, contains('Shared client: available'));
+        final stalled = scenario == 'stalled-upload';
+        expect(
+          output,
+          contains('Upload returned: ${!stalled}'),
+          reason: output,
+        );
+        if (stalled) expect(output, contains('timed out'));
+        expect(complete, !stalled, reason: output);
+      });
+    }
+
     for (final (name, stall) in [
       ('deployments', 'headers'),
       ('proguard', 'body'),

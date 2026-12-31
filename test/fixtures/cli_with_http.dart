@@ -5,12 +5,30 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
+import 'package:raygun_cli/src/dsym/dsym_api.dart';
+import 'package:raygun_cli/src/dsym/dsym_command.dart';
 
 import '../../bin/raygun_cli.dart' as cli;
 
 /// Runs the real CLI with a controlled transport, never the live Raygun API.
 Future<void> main(List<String> arguments) async {
   final scenario = Platform.environment['CLI_TEST_RESPONSE'] ?? 'success';
+  if (scenario == 'stalled-upload' || scenario == 'slow-upload') {
+    final uri = Uri.parse(Platform.environment['CLI_TEST_SERVER']!);
+    final client = _LocalClient(uri, scenario: scenario);
+    try {
+      final command = DsymCommand(api: DsymApi(client));
+      final args = command.buildParser().parse(arguments.skip(1));
+      final uploaded = await command.execute(args, false);
+      print('Upload returned: $uploaded');
+      // Keep the shared client alive until the underlying send settles.
+      await client.finished.future;
+      print('Shared client: ${await client.read(uri)}');
+    } finally {
+      client.close();
+    }
+    return;
+  }
   await http.runWithClient(() => cli.main(arguments), () {
     final server = Platform.environment['CLI_TEST_SERVER'];
     if (server != null) return _LocalClient(Uri.parse(server));
@@ -195,22 +213,69 @@ Future<void> main(List<String> arguments) async {
 
 /// Forwards the real CLI's requests to a loopback server with persistent sockets.
 class _LocalClient extends http.BaseClient {
-  _LocalClient(this.uri);
+  _LocalClient(this.uri, {this.scenario});
 
   final Uri uri;
+  final String? scenario;
+  final finished = Completer<void>();
   final IOClient client = IOClient(
     HttpClient()..idleTimeout = const Duration(minutes: 1),
   );
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final forwarded = http.Request(request.method, uri)
-      ..followRedirects = request.followRedirects
-      ..bodyBytes = await request.finalize().toBytes()
-      ..headers.addAll(request.headers);
-    return client.send(forwarded);
+    try {
+      return await client.send(_ForwardedRequest(request, uri, scenario));
+    } finally {
+      if (!finished.isCompleted) finished.complete();
+    }
   }
 
   @override
   void close() => client.close();
+}
+
+/// Change only the destination and the rate at which the transport reads.
+class _ForwardedRequest extends http.BaseRequest with http.Abortable {
+  _ForwardedRequest(this.source, Uri uri, this.scenario)
+    : super(source.method, uri) {
+    followRedirects = source.followRedirects;
+    contentLength = source.contentLength;
+  }
+
+  final http.BaseRequest source;
+  final String? scenario;
+
+  @override
+  Future<void>? get abortTrigger => switch (source) {
+    http.Abortable(:final abortTrigger) => abortTrigger,
+    _ => null,
+  };
+
+  @override
+  http.ByteStream finalize() {
+    final stream = source.finalize();
+    headers.addAll(source.headers);
+    super.finalize();
+    if (scenario == null || method != 'POST') return stream;
+    return http.ByteStream(_throttle(stream));
+  }
+
+  Stream<List<int>> _throttle(http.ByteStream stream) async* {
+    var bytes = 0;
+    var paused = false;
+    await for (final chunk in stream) {
+      yield chunk;
+      bytes += chunk.length;
+      if (bytes >= 65536) {
+        bytes = 0;
+        if (scenario == 'slow-upload') {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        } else if (!paused) {
+          paused = true;
+          await Future<void>.delayed(const Duration(milliseconds: 1500));
+        }
+      }
+    }
+  }
 }
