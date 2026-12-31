@@ -233,6 +233,10 @@ void main() {
 
       for (final (response, diagnostic) in [
         ('401', '401'),
+        if (entry.key == 'proguard') ...[
+          ('proguard-duplicate', 'File 1.2.3 already exists'),
+          ('proguard-extension', 'File must have .txt extension'),
+        ],
         ('429', '429'),
         ('500', '500'),
         ('connection', 'Simulated connection failure'),
@@ -248,6 +252,9 @@ void main() {
           );
           expect(result.stdout, contains('TEST REQUEST:'));
           expect(result.stdout, contains(diagnostic));
+          if (entry.key == 'proguard' && response == '401') {
+            expect(result.stdout, contains('Authorization Failed'));
+          }
           expect(result.stdout, isNot(contains('Usage: raygun-cli')));
           final output = '${result.stdout}\n${result.stderr}';
           expect(output, isNot(contains('test-token')));
@@ -272,6 +279,8 @@ void main() {
       ('deployments', 'missing-identifier'),
       ('deployments', 'malformed-created'),
       ('proguard', 'proguard-false'),
+      ('proguard', 'proguard-text'),
+      ('proguard', 'proguard-string'),
       ('proguard', 'login-page'),
       ('symbols upload', 'malformed'),
       ('sourcemap', 'malformed'),

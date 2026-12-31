@@ -288,7 +288,8 @@ raygun-cli proguard --app-id=APP_ID --version=<app version> --path=<Path to mapp
 
 Use `--overwrite` to replace an existing mapping. Omit the flag or use
 `--no-overwrite` to keep the existing mapping. The CLI reports success only
-for HTTP 200 with `true` or `Upload successful` in the response body.
+when Raygun returns HTTP 200 with the JSON boolean `true`. Any other response
+causes the CLI to exit with `1`.
 
 Example outputs:
 
@@ -305,12 +306,17 @@ Uploading: <somewhere>/mapping.txt
 Error uploading Proguard/R8 mapping file: 400
 Response: File 1.2.3.5 already exists. Please set overwrite=true if you really want to overwrite it.
 
-Wrong External Access Token:
+Invalid file extension:
+
+Uploading: <somewhere>/mapping.map
+Error uploading Proguard/R8 mapping file: 400
+Response: File must have .txt extension
+
+Invalid external access token:
 
 Uploading: <somewhere>/mapping.txt
-Error uploading Proguard/R8 mapping file: 302
-Response:
-
+Error uploading Proguard/R8 mapping file: 401
+Response: {"Status":"Failure","Message":"Authorization Failed"}
 ```
 
 #### iOS dSYM Uploader

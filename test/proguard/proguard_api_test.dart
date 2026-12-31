@@ -28,7 +28,7 @@ void main() {
         testFile.writeAsStringSync('test proguard mapping content');
 
         final response = http.StreamedResponse(
-          Stream.value(utf8.encode('Upload successful')),
+          Stream.value(utf8.encode('true')),
           200,
         );
 
@@ -56,7 +56,7 @@ void main() {
           testFile.writeAsStringSync('test proguard mapping content');
 
           final response = http.StreamedResponse(
-            Stream.value(utf8.encode('Upload successful')),
+            Stream.value(utf8.encode('true')),
             200,
           );
 
@@ -81,7 +81,7 @@ void main() {
         testFile.writeAsStringSync('test proguard mapping content');
 
         final response = http.StreamedResponse(
-          Stream.value(utf8.encode('Bad request')),
+          Stream.value(utf8.encode('File must have .txt extension')),
           400,
         );
 
@@ -138,7 +138,11 @@ void main() {
         testFile.writeAsStringSync('test proguard mapping content');
 
         final response = http.StreamedResponse(
-          Stream.value(utf8.encode('Unauthorized')),
+          Stream.value(
+            utf8.encode(
+              '{"Status":"Failure","Message":"Authorization Failed"}',
+            ),
+          ),
           401,
         );
 

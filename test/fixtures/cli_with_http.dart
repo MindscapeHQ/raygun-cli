@@ -62,6 +62,10 @@ Future<void> main(List<String> arguments) async {
           return http.Response('not JSON', 200);
         case 'proguard-false':
           return http.Response('false', 200);
+        case 'proguard-text':
+          return http.Response('Upload successful', 200);
+        case 'proguard-string':
+          return http.Response('"true"', 200);
         case 'login-page':
           return http.Response('<html>Sign in</html>', 200);
         case 'malformed-created':
@@ -88,6 +92,24 @@ Future<void> main(List<String> arguments) async {
             '"failures":[{"fileName":"app.js","reason":"Invalid source file"}]}',
             200,
           );
+      }
+      if (request.url.path.startsWith('/upload/proguardsymbols/')) {
+        switch (scenario) {
+          case 'success':
+            return http.Response('true', 200);
+          case '401':
+            return http.Response(
+              '{"Status":"Failure","Message":"Authorization Failed"}',
+              401,
+            );
+          case 'proguard-duplicate':
+            return http.Response(
+              'File 1.2.3 already exists. Please set overwrite=true if you really want to overwrite it.',
+              400,
+            );
+          case 'proguard-extension':
+            return http.Response('File must have .txt extension', 400);
+        }
       }
       final status = int.tryParse(scenario);
       if (status != null) {
@@ -125,7 +147,7 @@ Future<void> main(List<String> arguments) async {
       if (request.url.path.endsWith('/source-maps')) {
         return http.Response('{"fileName":"app.js.map"}', 200);
       }
-      return http.Response('Upload successful', 200);
+      throw StateError('Unexpected test request');
     });
   });
 }

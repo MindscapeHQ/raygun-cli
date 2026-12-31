@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
@@ -35,11 +37,13 @@ class ProguardApi {
       final responseBody = await response.stream.bytesToString();
 
       if (response.statusCode == 200) {
-        if (!const {
-          'true',
-          'Upload successful',
-        }.contains(responseBody.trim())) {
-          print('Proguard/R8 upload was not confirmed by Raygun.');
+        try {
+          if (jsonDecode(responseBody) != true) {
+            print('Proguard/R8 upload was not confirmed by Raygun.');
+            return false;
+          }
+        } on FormatException {
+          print('Raygun returned invalid JSON for the Proguard/R8 upload.');
           return false;
         }
         print(
