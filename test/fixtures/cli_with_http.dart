@@ -43,6 +43,15 @@ Future<void> main(List<String> arguments) async {
         throw StateError('Unexpected deployment API key');
       }
       switch (scenario) {
+        case 'echo-error':
+          return http.Response('Rejected test-token test-key', 401);
+        case 'echo-malformed':
+          return http.Response('not JSON: test-token', 200);
+        case 'echo-success':
+          return http.Response(
+            '{"Status":"Success","Message":"test-token"}',
+            200,
+          );
         case 'connection':
           throw http.ClientException(
             'Simulated connection failure',
@@ -176,6 +185,7 @@ class _LocalClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final forwarded = http.Request(request.method, uri)
+      ..followRedirects = request.followRedirects
       ..bodyBytes = await request.finalize().toBytes()
       ..headers.addAll(request.headers);
     return client.send(forwarded);

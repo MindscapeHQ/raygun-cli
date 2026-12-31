@@ -199,6 +199,113 @@ void main() {
     }
   });
 
+  group('E2E: authenticated request safety', () {
+    for (final name in ['proguard', 'dsym', 'deployments', 'symbols list']) {
+      test('$name rejects a redirect without following it', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final methods = <String>[];
+        server.listen((request) async {
+          methods.add(request.method);
+          await request.drain<void>();
+          if (request.uri.path == '/next') {
+            request.response.write('true');
+          } else {
+            request.response.statusCode = HttpStatus.seeOther;
+            request.response.headers.set(HttpHeaders.locationHeader, '/next');
+          }
+          await request.response.close();
+        });
+        final result = await runCli(
+          invocations[name]!,
+          response: 'success',
+          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
+        );
+        expect(methods, [name == 'symbols list' ? 'GET' : 'POST']);
+        expect(result.exitCode, 1);
+      });
+    }
+
+    for (final (name, scenario) in [
+      for (final name in [
+        'sourcemap',
+        'bulk sourcemap',
+        'symbols upload',
+        'deployments',
+        'proguard',
+        'dsym',
+      ])
+        (name, 'echo-error'),
+      ('symbols list', 'echo-malformed'),
+      ('dsym', 'echo-malformed'),
+      ('dsym', 'echo-success'),
+    ]) {
+      test('$name keeps credentials out of $scenario diagnostics', () async {
+        final result = await runCli(invocations[name]!, response: scenario);
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, scenario == 'echo-success' ? 0 : 1);
+        expect(output, contains('TEST REQUEST:'));
+        expect(output, isNot(contains('test-token')));
+        if (name == 'deployments') expect(output, isNot(contains('test-key')));
+      });
+    }
+
+    test('invalid URL map does not print file contents', () async {
+      File(
+        p.join(tempDir.path, 'urlmap.json'),
+      ).writeAsStringSync('RAYGUN_TOKEN=private-value');
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 2);
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      expect(
+        '${result.stdout}\n${result.stderr}',
+        isNot(contains('private-value')),
+      );
+    });
+
+    for (final name in ['sourcemap', 'flutter sourcemap', 'proguard', 'dsym']) {
+      test('$name does not log an interpolated app ID', () async {
+        File(
+          p.join(tempDir.path, '.env'),
+        ).writeAsStringSync(r'RAYGUN_APP_ID=$RAYGUN_TOKEN');
+        final result = await runCli(
+          [
+            '-v',
+            ...invocations[name]!.where((arg) => !arg.startsWith('--app-id=')),
+          ],
+          response: 'success',
+          environment: {'RAYGUN_TOKEN': 'private-value'},
+        );
+        expect(result.exitCode, 0);
+        expect(result.stdout, contains('Resolved app-id from .env'));
+        expect(
+          '${result.stdout}\n${result.stderr}',
+          isNot(contains('private-value')),
+        );
+      });
+    }
+
+    for (final name in ['proguard', 'dsym', 'deployments']) {
+      test('$name help distinguishes optional credential flags', () async {
+        final result = await runCli([name, '--help']);
+        expect(
+          result.stdout,
+          isNot(contains(RegExp(r'--(token|app-id|api-key)\s+\(mandatory\)'))),
+        );
+        expect(result.stdout, contains('RAYGUN_TOKEN'));
+      });
+    }
+
+    test('sourcemap help only advertises implemented platforms', () async {
+      final result = await runCli(['sourcemap', '--help']);
+      expect(result.stdout, contains('flutter'));
+      expect(result.stdout, isNot(contains('node')));
+    });
+  });
+
   test('exits 2 for ProGuard command-level validation', () async {
     final result = await runCli(['proguard']);
 
