@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class DeploymentsApi {
@@ -20,6 +21,7 @@ class DeploymentsApi {
     String? scmIdentifier,
     String? scmType,
   }) async {
+    rejectTokenInIdentifier(apiKey, token);
     final url =
         'https://api.raygun.com/v3/applications/api-key/$apiKey/deployments';
 
@@ -63,7 +65,7 @@ class DeploymentsApi {
       }
 
       print('Error creating deployment: ${response.statusCode}');
-      print('Response: ${safeDiagnostic(responseBody, token, apiKey: apiKey)}');
+      printResponseError(responseBody, token, apiKey: apiKey);
       return false;
     } catch (e) {
       print(

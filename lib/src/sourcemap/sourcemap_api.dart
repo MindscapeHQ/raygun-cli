@@ -23,6 +23,7 @@ class SourcemapApi {
     required String path,
     required String urlMapPath,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     final Set<String> filenames;
     final http.MultipartRequest request;
     try {
@@ -57,7 +58,7 @@ class SourcemapApi {
       final body = await response.stream.bytesToString();
       if (response.statusCode != 200) {
         print('Error uploading files. Response code: ${response.statusCode}');
-        print('Response: ${safeDiagnostic(body, token)}');
+        printResponseError(body, token);
         return false;
       }
 
@@ -240,6 +241,7 @@ class SourcemapApi {
     required String path,
     required String uri,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(
@@ -258,7 +260,7 @@ class SourcemapApi {
       }
 
       print('Error uploading file. Response code: ${response.statusCode}');
-      print('Response: ${safeDiagnostic(responseBody, token)}');
+      printResponseError(responseBody, token);
       return false;
     } catch (e) {
       print(

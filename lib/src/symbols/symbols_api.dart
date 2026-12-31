@@ -19,6 +19,7 @@ class SymbolsApi {
     required String path,
     required String version,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     final request =
         RaygunMultipartRequestBuilder(
               'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
@@ -42,7 +43,7 @@ class SymbolsApi {
       }
 
       print('Error uploading symbols file: ${response.statusCode}');
-      print('Response body: ${safeDiagnostic(responseBody, token)}');
+      printResponseError(responseBody, token);
       return false;
     } catch (e) {
       print(
@@ -57,6 +58,7 @@ class SymbolsApi {
     required String appId,
     required String token,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
       'GET',
@@ -95,6 +97,7 @@ class SymbolsApi {
   }) async {
     // Both identifiers must stay single, unescaped path segments.
     for (final (name, value) in [('app-id', appId), ('id', id)]) {
+      rejectTokenInIdentifier(value, token);
       if (value.isEmpty ||
           value == '.' ||
           value == '..' ||

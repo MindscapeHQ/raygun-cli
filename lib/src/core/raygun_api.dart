@@ -17,6 +17,20 @@ String safeDiagnostic(Object value, String token, {String? apiKey}) {
   return message;
 }
 
+/// Decode JSON escapes before redacting. For unknown bodies, keep only the
+/// HTTP status already reported by the caller.
+void printResponseError(String body, String token, {String? apiKey}) {
+  try {
+    final error = decodeResponseObject(body);
+    final message = error['title'] ?? error['detail'];
+    if (message is String) {
+      print('Response: ${safeDiagnostic(message, token, apiKey: apiKey)}');
+    }
+  } on FormatException {
+    return;
+  }
+}
+
 // Dart's HTTP header error includes the entire field, including the token.
 String _bearerHeader(String token) {
   if (token.isEmpty || token.codeUnits.any((c) => c < 0x21 || c > 0x7e)) {
@@ -48,6 +62,7 @@ class RaygunMultipartRequestBuilder {
     required String token,
     required String type,
   }) {
+    rejectTokenInIdentifier(appId, token);
     if (appId.isEmpty ||
         appId == '.' ||
         appId == '..' ||

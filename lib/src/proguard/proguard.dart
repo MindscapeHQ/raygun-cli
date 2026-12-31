@@ -12,6 +12,9 @@ class Proguard {
 
   Future<bool> upload() async {
     validateArguments(command);
+    if (command.arguments.any((arg) => arg.startsWith('--no-overwrite='))) {
+      throw const UsageException('Use --no-overwrite without a value');
+    }
     final path = requireOption(command, 'path');
     final version = requireOption(command, 'version');
     final token = ConfigProp.token.load(command, verbose: verbose);
