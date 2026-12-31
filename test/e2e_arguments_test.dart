@@ -313,6 +313,79 @@ void main() {
     expect(result.exitCode, 2);
   });
 
+  group('E2E: targets and confirmations', () {
+    for (final name in [
+      'sourcemap',
+      'flutter sourcemap',
+      'bulk sourcemap',
+      'symbols upload',
+      'symbols list',
+      'deployments',
+    ]) {
+      final option = name == 'deployments' ? 'api-key' : 'app-id';
+      for (final value in ['first/../second', 'first?x', 'first%2Fsecond']) {
+        test('$name rejects a malformed $option ($value)', () async {
+          final result = await runCli([
+            ...invocations[name]!,
+            '--$option=$value',
+          ], response: 'success');
+          expect(result.exitCode, 2, reason: result.stdout);
+          expect(result.stdout, contains(option));
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+          expect('${result.stdout}\n${result.stderr}', isNot(contains(value)));
+        });
+      }
+    }
+
+    for (final name in [
+      'dsym',
+      'sourcemap',
+      'flutter sourcemap',
+      'bulk sourcemap',
+    ]) {
+      test('$name rejects a misplaced global version flag', () async {
+        final result = await runCli([
+          ...invocations[name]!,
+          '--version',
+          '1.2',
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final (name, body) in [
+      ('sourcemap', '{"error":"rejected"}'),
+      ('flutter sourcemap', '{"fileName":" "}'),
+      ('symbols upload', '{"error":"rejected"}'),
+      ('symbols upload', '{"name":"app.symbols","version":true}'),
+      ('symbols list', '[{}]'),
+      (
+        'symbols list',
+        '[{"name":"app.symbols","version":"1.2","identifier":""}]',
+      ),
+      for (final files in [
+        '[{"fileName":"app.js"}]',
+        '[{"fileName":"app.js"},{"fileName":"app.js"}]',
+        '[{"fileName":"app.js"},{"fileName":"other.js"}]',
+        '[{},{}]',
+      ])
+        ('bulk sourcemap', '{"sourceMaps":$files,"failures":[]}'),
+    ]) {
+      test('$name rejects an unconfirmed result: $body', () async {
+        final result = await runCli(
+          invocations[name]!,
+          response: 'success',
+          environment: {'CLI_TEST_BODY': body},
+        );
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.exitCode, 1, reason: result.stdout);
+        expect(result.stdout, isNot(contains('successfully')));
+        expect(result.stdout, isNot(contains('failed: 0')));
+      });
+    }
+  });
+
   group('E2E: operation outcomes', () {
     for (final entry in invocations.entries) {
       test('${entry.key} exits 0 on success', () async {

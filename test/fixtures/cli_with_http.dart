@@ -32,6 +32,8 @@ Future<void> main(List<String> arguments) async {
     }
     return MockClient((request) async {
       print('TEST REQUEST: ${request.method}');
+      final body = Platform.environment['CLI_TEST_BODY'];
+      if (body != null) return http.Response(body, 200);
       final token = Platform.environment['CLI_TEST_EXPECT_TOKEN'];
       final key = Platform.environment['CLI_TEST_EXPECT_KEY'];
       if (token != null &&

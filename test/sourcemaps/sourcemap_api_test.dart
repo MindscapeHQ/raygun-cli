@@ -133,6 +133,13 @@ void main() {
         );
       }
 
+      void confirmFiles(List<String> names) => respond({
+        'sourceMaps': [
+          for (final name in names) {'fileName': name},
+        ],
+        'failures': [],
+      });
+
       Future<void> expectRejected(String message) async {
         await expectLater(
           upload(),
@@ -156,13 +163,7 @@ void main() {
           'nested/app.js.map': utf8.encode('{"version":3}'),
           'other/app.js': utf8.encode('console.log("source");'),
         });
-        respond({
-          'sourceMaps': [
-            {'fileName': 'app.js.map'},
-            {'fileName': 'app.js'},
-          ],
-          'failures': [],
-        });
+        confirmFiles(['app.js.map', 'app.js']);
       });
 
       tearDown(() => directory.deleteSync(recursive: true));
@@ -396,6 +397,7 @@ void main() {
           writeInputs({
             'app.js': [1],
           }, folders: 999);
+          confirmFiles(['app.js']);
           expect(await upload(), isTrue);
           clearInteractions(mockClient);
           writeInputs({
@@ -408,6 +410,7 @@ void main() {
       test('allows a 65 MB file but rejects one byte more', () async {
         final bytes = Uint8List(65000001);
         writeInputs({'app.js': Uint8List.sublistView(bytes, 0, 65000000)});
+        confirmFiles(['app.js']);
         expect(await upload(), isTrue);
         clearInteractions(mockClient);
         writeInputs({'app.js': bytes});
@@ -417,6 +420,7 @@ void main() {
       test('allows 128 MB uncompressed but rejects one byte more', () async {
         final bytes = Uint8List(64000000);
         writeInputs({'a.js': bytes, 'b.js': bytes});
+        confirmFiles(['b.js', 'a.js']);
         expect(await upload(), isTrue);
         clearInteractions(mockClient);
         writeInputs({
