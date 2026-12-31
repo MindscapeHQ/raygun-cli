@@ -4,9 +4,32 @@ import 'package:http/http.dart';
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/command_input.dart';
 
-/// Omits the request URI, which can contain an API key or access token.
-String requestErrorMessage(Object error) =>
-    error is ClientException ? error.message : error.toString();
+/// Omits request URLs, parser source excerpts and reflected credentials.
+String safeDiagnostic(Object value, String token, {String? apiKey}) {
+  final message = switch (value) {
+    ClientException e => e.message,
+    FormatException e => 'FormatException: ${e.message}',
+    _ => value.toString(),
+  };
+  if (message.contains(token) || (apiKey != null && message.contains(apiKey))) {
+    return '[redacted]';
+  }
+  return message;
+}
+
+/// Decode JSON escapes before redacting. For unknown bodies, keep only the
+/// HTTP status already reported by the caller.
+void printResponseError(String body, String token, {String? apiKey}) {
+  try {
+    final error = decodeResponseObject(body);
+    final message = error['title'] ?? error['detail'];
+    if (message is String) {
+      print('Response: ${safeDiagnostic(message, token, apiKey: apiKey)}');
+    }
+  } on FormatException {
+    return;
+  }
+}
 
 // Dart's HTTP header error includes the entire field, including the token.
 String _bearerHeader(String token) {
@@ -29,7 +52,27 @@ class RaygunMultipartRequestBuilder {
   late final MultipartRequest _request;
 
   RaygunMultipartRequestBuilder(String url, String requestType) {
-    _request = MultipartRequest(requestType, Uri.parse(url));
+    _request = MultipartRequest(requestType, Uri.parse(url))
+      ..followRedirects = false;
+  }
+
+  /// Builds a v3 symbol upload with the application ID in a single path segment.
+  factory RaygunMultipartRequestBuilder.nativeSymbol({
+    required String appId,
+    required String token,
+    required String type,
+  }) {
+    rejectTokenInIdentifier(appId, token);
+    if (appId.isEmpty ||
+        appId == '.' ||
+        appId == '..' ||
+        appId.contains(RegExp(r'[^a-zA-Z0-9._~-]'))) {
+      throw const UsageException('Invalid "--app-id" for symbol upload');
+    }
+    return RaygunMultipartRequestBuilder(
+      'https://api.raygun.com/v3/applications/$appId/symbols/$type',
+      'POST',
+    ).addBearerToken(token);
   }
 
   RaygunMultipartRequestBuilder addBearerToken(String token) {
@@ -65,7 +108,7 @@ class RaygunPostRequestBuilder {
   late final Request _request;
 
   RaygunPostRequestBuilder(String url) {
-    _request = Request('POST', Uri.parse(url));
+    _request = Request('POST', Uri.parse(url))..followRedirects = false;
   }
 
   RaygunPostRequestBuilder addBearerToken(String token) {

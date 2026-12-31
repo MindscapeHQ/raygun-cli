@@ -36,17 +36,25 @@ void main() {
 
         final result = await proguardApi.uploadProguardMapping(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_mapping.txt',
           version: '1.0.0',
           overwrite: false,
         );
 
-        expect(result, true);
-        verify(mockClient.send(any)).called(1);
-
-        // Clean up
         testFile.deleteSync();
+        expect(result, true);
+        final request =
+            verify(mockClient.send(captureAny)).captured.single
+                as http.MultipartRequest;
+        expect(request.method, 'POST');
+        expect(
+          request.url.toString(),
+          'https://api.raygun.com/v3/applications/test-app-id/symbols/proguard',
+        );
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(request.files.single.field, 'File');
+        expect(request.fields, {'Version': '1.0.0'});
       });
 
       test(
@@ -64,7 +72,7 @@ void main() {
 
           final result = await proguardApi.uploadProguardMapping(
             appId: 'test-app-id',
-            externalAccessToken: 'test-token',
+            token: 'test-token',
             path: 'test_mapping.txt',
             version: '1.0.0',
             overwrite: true,
@@ -89,7 +97,7 @@ void main() {
 
         final result = await proguardApi.uploadProguardMapping(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_mapping.txt',
           version: '1.0.0',
           overwrite: false,
@@ -104,7 +112,7 @@ void main() {
         await expectLater(
           proguardApi.uploadProguardMapping(
             appId: 'test-app-id',
-            externalAccessToken: 'test-token',
+            token: 'test-token',
             path: 'nonexistent_file.txt',
             version: '1.0.0',
             overwrite: false,
@@ -122,7 +130,7 @@ void main() {
 
         final result = await proguardApi.uploadProguardMapping(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_mapping.txt',
           version: '1.0.0',
           overwrite: false,
@@ -138,11 +146,7 @@ void main() {
         testFile.writeAsStringSync('test proguard mapping content');
 
         final response = http.StreamedResponse(
-          Stream.value(
-            utf8.encode(
-              '{"Status":"Failure","Message":"Authorization Failed"}',
-            ),
-          ),
+          Stream.value(utf8.encode('{"title":"Unauthorized","status":401}')),
           401,
         );
 
@@ -150,7 +154,7 @@ void main() {
 
         final result = await proguardApi.uploadProguardMapping(
           appId: 'test-app-id',
-          externalAccessToken: 'invalid-token',
+          token: 'invalid-token',
           path: 'test_mapping.txt',
           version: '1.0.0',
           overwrite: false,
@@ -174,7 +178,7 @@ void main() {
 
         final result = await proguardApi.uploadProguardMapping(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_mapping.txt',
           version: '1.0.0',
           overwrite: false,

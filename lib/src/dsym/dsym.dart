@@ -13,20 +13,13 @@ class Dsym {
   Future<bool> upload() async {
     validateArguments(command);
     final path = requireOption(command, 'path');
-    final externalAccessToken = requireOption(command, 'external-access-token');
+    final token = ConfigProp.token.load(command, verbose: verbose);
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 
     if (verbose) {
-      print('app-id: $appId');
       print('path: $path');
     }
 
-    final success = await api.uploadDsym(
-      appId: appId,
-      externalAccessToken: externalAccessToken,
-      path: path,
-    );
-
-    return success;
+    return api.uploadDsym(appId: appId, token: token, path: path);
   }
 }

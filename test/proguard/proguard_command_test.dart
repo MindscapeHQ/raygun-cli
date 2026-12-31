@@ -1,6 +1,8 @@
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/config_file.dart';
 import 'package:raygun_cli/src/core/command_input.dart';
+import 'package:raygun_cli/src/environment.dart';
 import 'package:raygun_cli/src/proguard/proguard_api.dart';
 import 'package:raygun_cli/src/proguard/proguard.dart';
 import 'package:raygun_cli/src/proguard/proguard_command.dart';
@@ -27,7 +29,7 @@ void main() {
           when(
             mockApi.uploadProguardMapping(
               appId: anyNamed('appId'),
-              externalAccessToken: anyNamed('externalAccessToken'),
+              token: anyNamed('token'),
               path: anyNamed('path'),
               version: anyNamed('version'),
               overwrite: anyNamed('overwrite'),
@@ -37,7 +39,7 @@ void main() {
           final parser = command.buildParser();
           final results = parser.parse([
             '--app-id=test-app-id',
-            '--external-access-token=test-token',
+            '--token=test-token',
             '--path=test.txt',
             '--version=1.0.0',
             '--overwrite',
@@ -51,7 +53,7 @@ void main() {
           verify(
             mockApi.uploadProguardMapping(
               appId: 'test-app-id',
-              externalAccessToken: 'test-token',
+              token: 'test-token',
               path: 'test.txt',
               version: '1.0.0',
               overwrite: true,
@@ -66,7 +68,7 @@ void main() {
           when(
             mockApi.uploadProguardMapping(
               appId: anyNamed('appId'),
-              externalAccessToken: anyNamed('externalAccessToken'),
+              token: anyNamed('token'),
               path: anyNamed('path'),
               version: anyNamed('version'),
               overwrite: anyNamed('overwrite'),
@@ -76,7 +78,7 @@ void main() {
           final parser = command.buildParser();
           final results = parser.parse([
             '--app-id=test-app-id',
-            '--external-access-token=test-token',
+            '--token=test-token',
             '--path=test.txt',
             '--version=1.0.0',
           ]);
@@ -89,7 +91,7 @@ void main() {
           verify(
             mockApi.uploadProguardMapping(
               appId: 'test-app-id',
-              externalAccessToken: 'test-token',
+              token: 'test-token',
               path: 'test.txt',
               version: '1.0.0',
               overwrite: false,
@@ -102,7 +104,7 @@ void main() {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
-          '--external-access-token=test-token',
+          '--token=test-token',
           '--version=1.0.0',
         ]);
 
@@ -112,7 +114,7 @@ void main() {
         verifyNever(
           mockApi.uploadProguardMapping(
             appId: anyNamed('appId'),
-            externalAccessToken: anyNamed('externalAccessToken'),
+            token: anyNamed('token'),
             path: anyNamed('path'),
             version: anyNamed('version'),
             overwrite: anyNamed('overwrite'),
@@ -124,7 +126,7 @@ void main() {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
-          '--external-access-token=test-token',
+          '--token=test-token',
           '--path=test.txt',
         ]);
 
@@ -134,7 +136,7 @@ void main() {
         verifyNever(
           mockApi.uploadProguardMapping(
             appId: anyNamed('appId'),
-            externalAccessToken: anyNamed('externalAccessToken'),
+            token: anyNamed('token'),
             path: anyNamed('path'),
             version: anyNamed('version'),
             overwrite: anyNamed('overwrite'),
@@ -142,7 +144,11 @@ void main() {
         );
       });
 
-      test('upload rejects a missing external-access-token', () async {
+      test('upload rejects a missing personal access token', () async {
+        Environment.setInstance(
+          Environment(raygunAppId: null, raygunToken: null, raygunApiKey: null),
+        );
+        ConfigFile.setInstance(ConfigFile.empty());
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
@@ -156,7 +162,7 @@ void main() {
         verifyNever(
           mockApi.uploadProguardMapping(
             appId: anyNamed('appId'),
-            externalAccessToken: anyNamed('externalAccessToken'),
+            token: anyNamed('token'),
             path: anyNamed('path'),
             version: anyNamed('version'),
             overwrite: anyNamed('overwrite'),

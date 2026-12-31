@@ -20,7 +20,6 @@ class SourcemapSingleFile extends SourcemapBase {
     final token = ConfigProp.token.load(command, verbose: verbose);
 
     if (verbose) {
-      print('app-id: $appId');
       print('input-map: $path');
       print('uri: $uri');
     }

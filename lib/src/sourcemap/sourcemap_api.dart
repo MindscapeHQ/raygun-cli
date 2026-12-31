@@ -23,6 +23,7 @@ class SourcemapApi {
     required String path,
     required String urlMapPath,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     final Set<String> filenames;
     final http.MultipartRequest request;
     try {
@@ -44,7 +45,9 @@ class SourcemapApi {
       if (e is FormatException ||
           e is ArchiveException ||
           e is FileSystemException) {
-        throw UsageException('Invalid bulk upload input: $e');
+        throw UsageException(
+          'Invalid bulk upload input: ${safeDiagnostic(e, token)}',
+        );
       }
       rethrow;
     }
@@ -55,7 +58,7 @@ class SourcemapApi {
       final body = await response.stream.bytesToString();
       if (response.statusCode != 200) {
         print('Error uploading files. Response code: ${response.statusCode}');
-        print('Response: $body');
+        printResponseError(body, token);
         return false;
       }
 
@@ -99,11 +102,11 @@ class SourcemapApi {
         final file = name == null || name.trim().isEmpty
             ? '(unspecified file)'
             : name;
-        print('$file: ${failure['reason']}');
+        print(safeDiagnostic('$file: ${failure['reason']}', token));
       }
       return failures.isEmpty;
     } catch (e) {
-      print('Error uploading source maps in bulk: $e');
+      print('Error uploading source maps in bulk: ${safeDiagnostic(e, token)}');
       return false;
     }
   }
@@ -238,6 +241,7 @@ class SourcemapApi {
     required String path,
     required String uri,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(
@@ -252,15 +256,16 @@ class SourcemapApi {
       if (response.statusCode == 200) {
         decodeResponseObject(responseBody);
         print('File uploaded successfully!');
-        print('Result: $responseBody');
         return true;
       }
 
       print('Error uploading file. Response code: ${response.statusCode}');
-      print('Response: $responseBody');
+      printResponseError(responseBody, token);
       return false;
     } catch (e) {
-      print('Exception while uploading sourcemap file: $e');
+      print(
+        'Exception while uploading sourcemap file: ${safeDiagnostic(e, token)}',
+      );
       return false;
     }
   }

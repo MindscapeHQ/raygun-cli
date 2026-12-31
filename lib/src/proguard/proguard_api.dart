@@ -14,20 +14,21 @@ class ProguardApi {
   /// Returns true if the upload was successful.
   Future<bool> uploadProguardMapping({
     required String appId,
-    required String externalAccessToken,
+    required String token,
     required String path,
     required String version,
     required bool overwrite,
   }) async {
     print('Uploading: $path');
 
-    final builder = RaygunMultipartRequestBuilder(
-      'https://app.raygun.com/upload/proguardsymbols/$appId?authToken=$externalAccessToken',
-      'POST',
-    ).addFile('file', path).addField('version', version);
+    final builder = RaygunMultipartRequestBuilder.nativeSymbol(
+      appId: appId,
+      token: token,
+      type: 'proguard',
+    ).addFile('File', path).addField('Version', version);
 
     if (overwrite) {
-      builder.addField('overwrite', 'true');
+      builder.addField('Overwrite', 'true');
     }
 
     final request = builder.build();
@@ -49,16 +50,29 @@ class ProguardApi {
         print(
           'Success uploading Proguard/R8 mapping file: ${response.statusCode}',
         );
-        print('Result: $responseBody');
+        print('Result: true');
         return true;
       }
 
       print('Error uploading Proguard/R8 mapping file: ${response.statusCode}');
-      print('Response: $responseBody');
+      if (response.statusCode == 400 &&
+          responseBody == 'File must have .txt extension') {
+        print('Response: File must have .txt extension');
+      } else if (response.statusCode == 400 &&
+          responseBody.startsWith('File $version already exists.')) {
+        print(
+          safeDiagnostic(
+            'File $version already exists. Use --overwrite to replace it.',
+            token,
+          ),
+        );
+      } else {
+        printResponseError(responseBody, token);
+      }
       return false;
     } catch (e) {
       print(
-        'Exception while uploading Proguard/R8 mapping file: ${requestErrorMessage(e)}',
+        'Exception while uploading Proguard/R8 mapping file: ${safeDiagnostic(e, token)}',
       );
       return false;
     }

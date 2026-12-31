@@ -30,11 +30,10 @@ class DeploymentsCommand extends RaygunCommand {
         negatable: false,
         help: 'Print deployments usage information',
       )
-      ..addOption('token', mandatory: true, help: 'Raygun access token')
+      ..addOption('token', help: 'Raygun personal access token (RAYGUN_TOKEN)')
       ..addOption(
         'api-key',
-        mandatory: true,
-        help: 'API key from the Raygun account you are deploying to',
+        help: 'Raygun application API key (RAYGUN_API_KEY)',
       )
       ..addOption(
         'version',

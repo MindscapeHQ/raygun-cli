@@ -12,27 +12,27 @@ class Proguard {
 
   Future<bool> upload() async {
     validateArguments(command);
+    if (command.arguments.any((arg) => arg.startsWith('--no-overwrite='))) {
+      throw const UsageException('Use --no-overwrite without a value');
+    }
     final path = requireOption(command, 'path');
     final version = requireOption(command, 'version');
-    final externalAccessToken = requireOption(command, 'external-access-token');
+    final token = ConfigProp.token.load(command, verbose: verbose);
     final overwrite = command.flag('overwrite');
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 
     if (verbose) {
-      print('app-id: $appId');
       print('path: $path');
       print('version: $version');
       print('overwrite: $overwrite');
     }
 
-    final success = await api.uploadProguardMapping(
+    return api.uploadProguardMapping(
       appId: appId,
-      externalAccessToken: externalAccessToken,
+      token: token,
       path: path,
       version: version,
       overwrite: overwrite,
     );
-
-    return success;
   }
 }

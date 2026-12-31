@@ -36,13 +36,40 @@ Future<void> main(List<String> arguments) async {
       final key = Platform.environment['CLI_TEST_EXPECT_KEY'];
       if (token != null &&
           request.headers['Authorization'] != 'Bearer $token') {
-        throw StateError('Unexpected deployment token');
+        throw StateError('Unexpected bearer token');
       }
       if (key != null &&
           !request.url.path.endsWith('/api-key/$key/deployments')) {
         throw StateError('Unexpected deployment API key');
       }
       switch (scenario) {
+        case 'echo-error':
+          return http.Response('Rejected test-token test-key', 401);
+        case 'escaped-error':
+          return http.Response(
+            r'{"title":"test\u002dtoken","detail":"test\u002dkey"}',
+            401,
+          );
+        case 'escaped-key':
+          return http.Response(r'{"title":"test\u002dkey"}', 403);
+        case 'unrecognized-error':
+          return http.Response('private server context', 500);
+        case 'dsym-missing-message':
+          return http.Response('{"Status":"Success"}', 200);
+        case 'dsym-invalid-message':
+          return http.Response('{"Status":"Success","Message":42}', 200);
+        case 'dsym-escaped-error':
+          return http.Response(
+            r'{"Status":"Failure","Message":"test\u002dtoken"}',
+            200,
+          );
+        case 'echo-malformed':
+          return http.Response('not JSON: test-token', 200);
+        case 'echo-success':
+          return http.Response(
+            '{"Status":"Success","Message":"test-token"}',
+            200,
+          );
         case 'connection':
           throw http.ClientException(
             'Simulated connection failure',
@@ -107,15 +134,10 @@ Future<void> main(List<String> arguments) async {
             200,
           );
       }
-      if (request.url.path.startsWith('/upload/proguardsymbols/')) {
+      if (request.url.path.endsWith('/symbols/proguard')) {
         switch (scenario) {
           case 'success':
             return http.Response('true', 200);
-          case '401':
-            return http.Response(
-              '{"Status":"Failure","Message":"Authorization Failed"}',
-              401,
-            );
           case 'proguard-duplicate':
             return http.Response(
               'File 1.2.3 already exists. Please set overwrite=true if you really want to overwrite it.',
@@ -126,6 +148,9 @@ Future<void> main(List<String> arguments) async {
         }
       }
       final status = int.tryParse(scenario);
+      if (status == 401 && request.url.path.contains('/symbols/')) {
+        return http.Response('{"title":"Unauthorized","status":401}', 401);
+      }
       if (status != null) {
         return http.Response('Simulated rejection', status);
       }
@@ -149,7 +174,7 @@ Future<void> main(List<String> arguments) async {
       if (request.method == 'GET') {
         return http.Response('[]', 200);
       }
-      if (request.url.path.endsWith('/settings/symbols')) {
+      if (request.url.path.endsWith('/symbols/dsym')) {
         return http.Response(
           '{"Status":"Success","Message":"dSYM files uploaded"}',
           200,
@@ -178,6 +203,7 @@ class _LocalClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final forwarded = http.Request(request.method, uri)
+      ..followRedirects = request.followRedirects
       ..bodyBytes = await request.finalize().toBytes()
       ..headers.addAll(request.headers);
     return client.send(forwarded);

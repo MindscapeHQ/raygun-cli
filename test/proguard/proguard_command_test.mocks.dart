@@ -49,7 +49,7 @@ class MockProguardApi extends _i1.Mock implements _i3.ProguardApi {
   @override
   _i4.Future<bool> uploadProguardMapping({
     required String? appId,
-    required String? externalAccessToken,
+    required String? token,
     required String? path,
     required String? version,
     required bool? overwrite,
@@ -57,7 +57,7 @@ class MockProguardApi extends _i1.Mock implements _i3.ProguardApi {
       (super.noSuchMethod(
             Invocation.method(#uploadProguardMapping, [], {
               #appId: appId,
-              #externalAccessToken: externalAccessToken,
+              #token: token,
               #path: path,
               #version: version,
               #overwrite: overwrite,

@@ -1,9 +1,11 @@
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/config_file.dart';
 import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/dsym/dsym_api.dart';
 import 'package:raygun_cli/src/dsym/dsym.dart';
 import 'package:raygun_cli/src/dsym/dsym_command.dart';
+import 'package:raygun_cli/src/environment.dart';
 import 'package:test/test.dart';
 
 import 'dsym_command_test.mocks.dart';
@@ -25,7 +27,7 @@ void main() {
         when(
           mockApi.uploadDsym(
             appId: anyNamed('appId'),
-            externalAccessToken: anyNamed('externalAccessToken'),
+            token: anyNamed('token'),
             path: anyNamed('path'),
           ),
         ).thenAnswer((_) async => true);
@@ -33,7 +35,7 @@ void main() {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
-          '--external-access-token=test-token',
+          '--token=test-token',
           '--path=test.zip',
         ]);
 
@@ -45,7 +47,7 @@ void main() {
         verify(
           mockApi.uploadDsym(
             appId: 'test-app-id',
-            externalAccessToken: 'test-token',
+            token: 'test-token',
             path: 'test.zip',
           ),
         ).called(1);
@@ -55,7 +57,7 @@ void main() {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
-          '--external-access-token=test-token',
+          '--token=test-token',
         ]);
 
         dsym = Dsym(command: results, verbose: false, api: mockApi);
@@ -64,13 +66,17 @@ void main() {
         verifyNever(
           mockApi.uploadDsym(
             appId: anyNamed('appId'),
-            externalAccessToken: anyNamed('externalAccessToken'),
+            token: anyNamed('token'),
             path: anyNamed('path'),
           ),
         );
       });
 
-      test('upload rejects a missing external-access-token', () async {
+      test('upload rejects a missing personal access token', () async {
+        Environment.setInstance(
+          Environment(raygunAppId: null, raygunToken: null, raygunApiKey: null),
+        );
+        ConfigFile.setInstance(ConfigFile.empty());
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
@@ -83,7 +89,7 @@ void main() {
         verifyNever(
           mockApi.uploadDsym(
             appId: anyNamed('appId'),
-            externalAccessToken: anyNamed('externalAccessToken'),
+            token: anyNamed('token'),
             path: anyNamed('path'),
           ),
         );

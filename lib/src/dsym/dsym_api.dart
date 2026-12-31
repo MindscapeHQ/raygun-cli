@@ -12,32 +12,38 @@ class DsymApi {
   /// Returns true if the upload was successful.
   Future<bool> uploadDsym({
     required String appId,
-    required String externalAccessToken,
+    required String token,
     required String path,
   }) async {
     print('Uploading: $path');
 
-    final request = RaygunMultipartRequestBuilder(
-      'https://app.raygun.com/dashboard/$appId/settings/symbols?authToken=$externalAccessToken',
-      'POST',
+    final request = RaygunMultipartRequestBuilder.nativeSymbol(
+      appId: appId,
+      token: token,
+      type: 'dsym',
     ).addFile('DsymFile', path).build();
 
     try {
       final response = await httpClient.send(request);
       final responseBody = await response.stream.bytesToString();
 
-      if (response.statusCode == 200 &&
-          decodeResponseObject(responseBody)['Status'] == 'Success') {
+      final result = response.statusCode == 200
+          ? decodeResponseObject(responseBody)
+          : null;
+      if (result?['Status'] == 'Success' && result?['Message'] is String) {
         print('Success uploading dSYM file: ${response.statusCode}');
-        print('Result: $responseBody');
         return true;
       }
 
       print('Error uploading dSYM file: ${response.statusCode}');
-      print('Response: $responseBody');
+      if (result == null) {
+        printResponseError(responseBody, token);
+      } else if (result['Status'] == 'Failure' && result['Message'] is String) {
+        print(safeDiagnostic(result['Message'], token));
+      }
       return false;
     } catch (e) {
-      print('Exception while uploading dSYM file: ${requestErrorMessage(e)}');
+      print('Exception while uploading dSYM file: ${safeDiagnostic(e, token)}');
       return false;
     }
   }

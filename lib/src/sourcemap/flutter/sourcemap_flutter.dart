@@ -28,7 +28,6 @@ class SourcemapFlutter extends SourcemapBase {
     final appId = ConfigProp.appId.load(command, verbose: verbose);
     final token = ConfigProp.token.load(command, verbose: verbose);
     if (verbose) {
-      print('app-id: $appId');
       print('input-map: $path');
       print('uri: $uri');
     }

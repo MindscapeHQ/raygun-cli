@@ -19,6 +19,7 @@ class SymbolsApi {
     required String path,
     required String version,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     final request =
         RaygunMultipartRequestBuilder(
               'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
@@ -42,10 +43,12 @@ class SymbolsApi {
       }
 
       print('Error uploading symbols file: ${response.statusCode}');
-      print('Response body: $responseBody');
+      printResponseError(responseBody, token);
       return false;
     } catch (e) {
-      print('Exception while uploading symbols file: $e');
+      print(
+        'Exception while uploading symbols file: ${safeDiagnostic(e, token)}',
+      );
       return false;
     }
   }
@@ -55,27 +58,33 @@ class SymbolsApi {
     required String appId,
     required String token,
   }) async {
+    rejectTokenInIdentifier(appId, token);
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
       'GET',
     ).addBearerToken(token).build();
 
-    final response = await httpClient.send(request);
-    if (response.statusCode == 200) {
-      final string = await response.stream.bytesToString();
-      final listItems = jsonDecode(string) as List<dynamic>;
-      print('');
-      print('List of symbols:');
-      print('');
-      for (final item in listItems) {
-        print('Symbols File: ${item['name']}');
-        print('Identifier: ${item['identifier']}');
-        print('App Version: ${item['version']}');
+    try {
+      final response = await httpClient.send(request);
+      if (response.statusCode == 200) {
+        final string = await response.stream.bytesToString();
+        final listItems = jsonDecode(string) as List<dynamic>;
         print('');
+        print('List of symbols:');
+        print('');
+        for (final item in listItems) {
+          print(safeDiagnostic('Symbols File: ${item['name']}', token));
+          print(safeDiagnostic('Identifier: ${item['identifier']}', token));
+          print(safeDiagnostic('App Version: ${item['version']}', token));
+          print('');
+        }
+        return true;
+      } else {
+        print('Error getting list. Response code: ${response.statusCode}');
+        return false;
       }
-      return true;
-    } else {
-      print('Error getting list. Response code: ${response.statusCode}');
+    } catch (e) {
+      print('Error getting list: ${safeDiagnostic(e, token)}');
       return false;
     }
   }
@@ -88,6 +97,7 @@ class SymbolsApi {
   }) async {
     // Both identifiers must stay single, unescaped path segments.
     for (final (name, value) in [('app-id', appId), ('id', id)]) {
+      rejectTokenInIdentifier(value, token);
       if (value.isEmpty ||
           value == '.' ||
           value == '..' ||
@@ -100,12 +110,17 @@ class SymbolsApi {
       'DELETE',
     ).addBearerToken(token).build();
 
-    final response = await httpClient.send(request);
-    if (response.statusCode == 204) {
-      print('Deleted: $id');
-      return true;
-    } else {
-      print('Error deleting $id. Response code: ${response.statusCode}');
+    try {
+      final response = await httpClient.send(request);
+      if (response.statusCode == 204) {
+        print('Deleted: $id');
+        return true;
+      } else {
+        print('Error deleting $id. Response code: ${response.statusCode}');
+        return false;
+      }
+    } catch (e) {
+      print('Error deleting symbols: ${safeDiagnostic(e, token)}');
       return false;
     }
   }

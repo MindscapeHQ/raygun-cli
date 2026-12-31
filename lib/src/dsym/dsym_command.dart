@@ -28,11 +28,11 @@ class DsymCommand extends RaygunCommand {
         negatable: false,
         help: 'Print dsym usage information',
       )
-      ..addOption('app-id', mandatory: true, help: 'Raygun application ID')
+      ..addOption('app-id', help: 'Raygun application ID (RAYGUN_APP_ID)')
       ..addOption(
-        'external-access-token',
-        mandatory: true,
-        help: 'Raygun external access token',
+        'token',
+        help:
+            'Raygun personal access token with cr.symbols:write (RAYGUN_TOKEN)',
       )
       ..addOption('path', mandatory: true, help: 'Path to the dSYM zip file');
   }

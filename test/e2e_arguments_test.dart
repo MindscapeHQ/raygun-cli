@@ -91,14 +91,14 @@ void main() {
     'proguard': [
       'proguard',
       '--app-id=test-app',
-      '--external-access-token=test-token',
+      '--token=test-token',
       '--path=mapping.txt',
       '--version=1.2.3',
     ],
     'dsym': [
       'dsym',
       '--app-id=test-app',
-      '--external-access-token=test-token',
+      '--token=test-token',
       '--path=dsym.zip',
     ],
   };
@@ -199,6 +199,191 @@ void main() {
     }
   });
 
+  group('E2E: authenticated request safety', () {
+    for (final name in ['proguard', 'dsym', 'deployments', 'symbols list']) {
+      test('$name rejects a redirect without following it', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final methods = <String>[];
+        server.listen((request) async {
+          methods.add(request.method);
+          await request.drain<void>();
+          if (request.uri.path == '/next') {
+            request.response.write('true');
+          } else {
+            request.response.statusCode = HttpStatus.seeOther;
+            request.response.headers.set(HttpHeaders.locationHeader, '/next');
+          }
+          await request.response.close();
+        });
+        final result = await runCli(
+          invocations[name]!,
+          response: 'success',
+          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
+        );
+        expect(methods, [name == 'symbols list' ? 'GET' : 'POST']);
+        expect(result.exitCode, 1);
+      });
+    }
+
+    for (final (name, scenario) in [
+      for (final name in [
+        'sourcemap',
+        'bulk sourcemap',
+        'symbols upload',
+        'deployments',
+        'proguard',
+        'dsym',
+      ])
+        (name, 'echo-error'),
+      ('symbols list', 'echo-malformed'),
+      ('dsym', 'echo-malformed'),
+      ('dsym', 'echo-success'),
+    ]) {
+      test('$name keeps credentials out of $scenario diagnostics', () async {
+        final result = await runCli(invocations[name]!, response: scenario);
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, scenario == 'echo-success' ? 0 : 1);
+        expect(output, contains('TEST REQUEST:'));
+        expect(output, isNot(contains('test-token')));
+        if (name == 'deployments') expect(output, isNot(contains('test-key')));
+      });
+    }
+
+    test('invalid URL map does not print file contents', () async {
+      File(
+        p.join(tempDir.path, 'urlmap.json'),
+      ).writeAsStringSync('RAYGUN_TOKEN=private-value');
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 2);
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      expect(
+        '${result.stdout}\n${result.stderr}',
+        isNot(contains('private-value')),
+      );
+    });
+
+    for (final (name, scenario) in [
+      for (final name in [
+        'proguard',
+        'dsym',
+        'deployments',
+        'symbols upload',
+        'sourcemap',
+        'bulk sourcemap',
+      ])
+        (name, 'escaped-error'),
+      ('deployments', 'escaped-key'),
+      ('dsym', 'dsym-escaped-error'),
+      ('proguard', 'unrecognized-error'),
+    ]) {
+      test('$name omits sensitive response data from $scenario', () async {
+        final result = await runCli(invocations[name]!, response: scenario);
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 1, reason: output);
+        expect(output, contains('TEST REQUEST:'));
+        expect(
+          output.replaceAll(r'\u002d', '-'),
+          isNot(contains('test-token')),
+        );
+        expect(output.replaceAll(r'\u002d', '-'), isNot(contains('test-key')));
+        expect(output, isNot(contains('private server context')));
+      });
+    }
+
+    for (final name in [
+      'sourcemap',
+      'flutter sourcemap',
+      'proguard',
+      'dsym',
+      'symbols list',
+      'deployments',
+    ]) {
+      test(
+        '$name rejects an interpolated token even with a CLI override',
+        () async {
+          final deployment = name == 'deployments';
+          final key = deployment ? 'RAYGUN_API_KEY' : 'RAYGUN_APP_ID';
+          final flag = deployment ? '--api-key=' : '--app-id=';
+          File(
+            p.join(tempDir.path, '.env'),
+          ).writeAsStringSync('$key=\$RAYGUN_TOKEN');
+          final result = await runCli(
+            ['-v', ...invocations[name]!.where((arg) => !arg.startsWith(flag))],
+            response: 'success',
+            environment: {'RAYGUN_TOKEN': 'private-value'},
+          );
+          expect(result.exitCode, 2, reason: result.stdout);
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+          expect(
+            '${result.stdout}\n${result.stderr}',
+            isNot(contains('private-value')),
+          );
+        },
+      );
+    }
+
+    for (final (name, flag) in [
+      ('dsym', 'app-id'),
+      ('proguard', 'app-id'),
+      ('symbols delete', 'id'),
+      ('deployments', 'api-key'),
+    ]) {
+      test('$name rejects the active token as --$flag', () async {
+        final result = await runCli([
+          ...invocations[name]!,
+          '--$flag=test-token',
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        expect(
+          '${result.stdout}\n${result.stderr}',
+          isNot(contains('test-token')),
+        );
+      });
+    }
+
+    test(
+      'rejects an interpolated file token when the environment overrides it',
+      () async {
+        File(p.join(tempDir.path, '.env')).writeAsStringSync(
+          'RAYGUN_TOKEN=file-canary\nRAYGUN_APP_ID=prefix-\${RAYGUN_TOKEN}\n',
+        );
+        final result = await runCli(
+          ['dsym', '--path=dsym.zip'],
+          response: 'success',
+          environment: {'RAYGUN_TOKEN': 'other-token'},
+        );
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        expect(
+          '${result.stdout}\n${result.stderr}',
+          isNot(contains('file-canary')),
+        );
+      },
+    );
+
+    for (final name in ['proguard', 'dsym', 'deployments']) {
+      test('$name help distinguishes optional credential flags', () async {
+        final result = await runCli([name, '--help']);
+        expect(
+          result.stdout,
+          isNot(contains(RegExp(r'--(token|app-id|api-key)\s+\(mandatory\)'))),
+        );
+        expect(result.stdout, contains('RAYGUN_TOKEN'));
+      });
+    }
+
+    test('sourcemap help only advertises implemented platforms', () async {
+      final result = await runCli(['sourcemap', '--help']);
+      expect(result.stdout, contains('flutter'));
+      expect(result.stdout, isNot(contains('node')));
+    });
+  });
+
   test('exits 2 for ProGuard command-level validation', () async {
     final result = await runCli(['proguard']);
 
@@ -258,8 +443,9 @@ void main() {
           );
           expect(result.stdout, contains('TEST REQUEST:'));
           expect(result.stdout, contains(diagnostic));
-          if (entry.key == 'proguard' && response == '401') {
-            expect(result.stdout, contains('Authorization Failed'));
+          if (response == '401' &&
+              const {'proguard', 'dsym'}.contains(entry.key)) {
+            expect(result.stdout, contains('Unauthorized'));
           }
           expect(result.stdout, isNot(contains('Usage: raygun-cli')));
           final output = '${result.stdout}\n${result.stderr}';
@@ -309,6 +495,8 @@ void main() {
       ('symbols upload', 'malformed'),
       ('sourcemap', 'malformed'),
       ('dsym', 'malformed'),
+      ('dsym', 'dsym-missing-message'),
+      ('dsym', 'dsym-invalid-message'),
       for (final name in ['symbols upload', 'sourcemap', 'dsym'])
         (name, 'invalid-shape'),
     ]) {
@@ -516,6 +704,17 @@ void main() {
       },
     );
 
+    for (final value in ['false', 'invalid', '']) {
+      test('ProGuard rejects --no-overwrite=$value before sending', () async {
+        final result = await runCli([
+          ...invocations['proguard']!,
+          '--no-overwrite=$value',
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
     for (final (flags, overwrite) in [
       (<String>[], false),
       (['--overwrite'], true),
@@ -533,9 +732,9 @@ void main() {
           0,
           reason: '${result.stdout}\n${result.stderr}',
         );
-        expect(bodies.single, contains('name="version"\r\n\r\n1.2.3'));
+        expect(bodies.single, contains('name="Version"\r\n\r\n1.2.3'));
         expect(
-          bodies.single.contains('name="overwrite"\r\n\r\ntrue'),
+          bodies.single.contains('name="Overwrite"\r\n\r\ntrue'),
           overwrite,
         );
       });
@@ -600,6 +799,58 @@ void main() {
   });
 
   group('E2E: configuration error boundaries', () {
+    for (final name in ['proguard', 'dsym']) {
+      final args = invocations[name]!.where(
+        (arg) => !arg.startsWith('--token='),
+      );
+      for (final source in ['environment', 'file']) {
+        test('$name uses the personal access token from $source', () async {
+          File(
+            p.join(tempDir.path, '.env'),
+          ).writeAsStringSync('RAYGUN_TOKEN=file-token\n');
+          final result = await runCli(
+            ['-v', ...args],
+            response: 'success',
+            environment: {
+              if (source == 'environment') 'RAYGUN_TOKEN': 'environment-token',
+              'CLI_TEST_EXPECT_TOKEN': '$source-token',
+            },
+          );
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(result.exitCode, 0, reason: output);
+          expect(output, contains('TEST REQUEST: POST'));
+          expect(output, isNot(contains('$source-token')));
+        });
+      }
+
+      test(
+        '$name rejects the old token option even with a configured PAT',
+        () async {
+          final result = await runCli(
+            ['-v', ...args, '--external-access-token=old-secret'],
+            response: 'success',
+            environment: {'RAYGUN_TOKEN': 'new-secret'},
+          );
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(result.exitCode, 2, reason: output);
+          expect(output, contains('--token'));
+          expect(output, contains('cr.symbols:write'));
+          expect(output, isNot(contains('secret')));
+          expect(output, isNot(contains('TEST REQUEST:')));
+        },
+      );
+
+      test('$name rejects an app ID that changes the upload target', () async {
+        final result = await runCli([
+          ...invocations[name]!,
+          '--app-id=other?overwrite=true',
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, contains('app-id'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
     for (final explicit in [false, true]) {
       test('invalid UTF-8 config exits 2 (explicit=$explicit)', () async {
         File(p.join(tempDir.path, '.env')).writeAsBytesSync([0xff]);

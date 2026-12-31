@@ -39,7 +39,7 @@ class SourcemapCommand extends RaygunCommand {
       ..addOption(
         'platform',
         abbr: 'p',
-        help: 'Specify project platform. Supported: [flutter, node]',
+        help: 'Specify project platform. Supported: flutter',
       )
       ..addOption(
         'uri',
