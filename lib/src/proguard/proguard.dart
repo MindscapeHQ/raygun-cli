@@ -14,7 +14,7 @@ class Proguard {
     validateArguments(command);
     final path = requireOption(command, 'path');
     final version = requireOption(command, 'version');
-    final externalAccessToken = requireOption(command, 'external-access-token');
+    final token = ConfigProp.token.load(command, verbose: verbose);
     final overwrite = command.flag('overwrite');
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 
@@ -25,14 +25,12 @@ class Proguard {
       print('overwrite: $overwrite');
     }
 
-    final success = await api.uploadProguardMapping(
+    return api.uploadProguardMapping(
       appId: appId,
-      externalAccessToken: externalAccessToken,
+      token: token,
       path: path,
       version: version,
       overwrite: overwrite,
     );
-
-    return success;
   }
 }

@@ -36,7 +36,7 @@ Future<void> main(List<String> arguments) async {
       final key = Platform.environment['CLI_TEST_EXPECT_KEY'];
       if (token != null &&
           request.headers['Authorization'] != 'Bearer $token') {
-        throw StateError('Unexpected deployment token');
+        throw StateError('Unexpected bearer token');
       }
       if (key != null &&
           !request.url.path.endsWith('/api-key/$key/deployments')) {
@@ -107,15 +107,10 @@ Future<void> main(List<String> arguments) async {
             200,
           );
       }
-      if (request.url.path.startsWith('/upload/proguardsymbols/')) {
+      if (request.url.path.endsWith('/symbols/proguard')) {
         switch (scenario) {
           case 'success':
             return http.Response('true', 200);
-          case '401':
-            return http.Response(
-              '{"Status":"Failure","Message":"Authorization Failed"}',
-              401,
-            );
           case 'proguard-duplicate':
             return http.Response(
               'File 1.2.3 already exists. Please set overwrite=true if you really want to overwrite it.',
@@ -126,6 +121,9 @@ Future<void> main(List<String> arguments) async {
         }
       }
       final status = int.tryParse(scenario);
+      if (status == 401 && request.url.path.contains('/symbols/')) {
+        return http.Response('{"title":"Unauthorized","status":401}', 401);
+      }
       if (status != null) {
         return http.Response('Simulated rejection', status);
       }
@@ -149,7 +147,7 @@ Future<void> main(List<String> arguments) async {
       if (request.method == 'GET') {
         return http.Response('[]', 200);
       }
-      if (request.url.path.endsWith('/settings/symbols')) {
+      if (request.url.path.endsWith('/symbols/dsym')) {
         return http.Response(
           '{"Status":"Success","Message":"dSYM files uploaded"}',
           200,

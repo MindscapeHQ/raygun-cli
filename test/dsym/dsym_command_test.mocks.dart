@@ -49,13 +49,13 @@ class MockDsymApi extends _i1.Mock implements _i3.DsymApi {
   @override
   _i4.Future<bool> uploadDsym({
     required String? appId,
-    required String? externalAccessToken,
+    required String? token,
     required String? path,
   }) =>
       (super.noSuchMethod(
             Invocation.method(#uploadDsym, [], {
               #appId: appId,
-              #externalAccessToken: externalAccessToken,
+              #token: token,
               #path: path,
             }),
             returnValue: _i4.Future<bool>.value(false),

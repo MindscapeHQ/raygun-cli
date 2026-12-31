@@ -38,15 +38,23 @@ void main() {
 
         final result = await dsymApi.uploadDsym(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_dsym.zip',
         );
 
-        expect(result, true);
-        verify(mockClient.send(any)).called(1);
-
-        // Clean up
         testFile.deleteSync();
+        expect(result, true);
+        final request =
+            verify(mockClient.send(captureAny)).captured.single
+                as http.MultipartRequest;
+        expect(request.method, 'POST');
+        expect(
+          request.url.toString(),
+          'https://api.raygun.com/v3/applications/test-app-id/symbols/dsym',
+        );
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(request.files.single.field, 'DsymFile');
+        expect(request.fields, isEmpty);
       });
 
       test('returns false when upload fails', () async {
@@ -62,7 +70,7 @@ void main() {
 
         final result = await dsymApi.uploadDsym(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_dsym.zip',
         );
 
@@ -75,7 +83,7 @@ void main() {
         await expectLater(
           dsymApi.uploadDsym(
             appId: 'test-app-id',
-            externalAccessToken: 'test-token',
+            token: 'test-token',
             path: 'nonexistent_file.zip',
           ),
           throwsA(isA<UsageException>()),
@@ -91,7 +99,7 @@ void main() {
 
         final result = await dsymApi.uploadDsym(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_dsym.zip',
         );
 
@@ -105,7 +113,7 @@ void main() {
         testFile.writeAsStringSync('test dsym content');
 
         final response = http.StreamedResponse(
-          Stream.value(utf8.encode('Unauthorized')),
+          Stream.value(utf8.encode('{"title":"Unauthorized","status":401}')),
           401,
         );
 
@@ -113,7 +121,7 @@ void main() {
 
         final result = await dsymApi.uploadDsym(
           appId: 'test-app-id',
-          externalAccessToken: 'invalid-token',
+          token: 'invalid-token',
           path: 'test_dsym.zip',
         );
 
@@ -135,7 +143,7 @@ void main() {
 
         final result = await dsymApi.uploadDsym(
           appId: 'test-app-id',
-          externalAccessToken: 'test-token',
+          token: 'test-token',
           path: 'test_dsym.zip',
         );
 

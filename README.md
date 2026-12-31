@@ -274,19 +274,27 @@ raygun-cli sourcemap -p flutter --uri=https://example.com/main.dart.js --app-id=
 
 _Not available yet!_
 
-#### Android Proguard/R8 Uploader
+#### Native symbol uploads (next major release)
 
-Upload Proguard and R8 mapping files for Android to [raygun.com](https://raygun.com).
+`proguard` and `dsym` now use Raygun API v3. To migrate from 2.x:
 
-Documentation: https://raygun.com/documentation/language-guides/android/crash-reporting/proguard/
-```
-raygun-cli proguard <arguments>
-```
+1. Create a [personal access token](https://app.raygun.com/user/tokens) with
+   the `cr.symbols:write` scope and access to your application.
+2. Store it as `RAYGUN_TOKEN` in your CI secrets or local `.env` file, or pass
+   it with `--token`. An external access token won't work as a personal access token.
+3. Remove `--external-access-token` from your scripts. The CLI rejects this
+   option with exit code `2` before sending a request, even if you set `RAYGUN_TOKEN`.
 
-Minimal required arguments are:
+If Raygun returns HTTP 401, check the token. For HTTP 403, check its scope and
+your access to the application. Both responses cause the CLI to exit with `1`.
 
-```
-raygun-cli proguard --app-id=APP_ID --version=<app version> --path=<Path to mapping.txt file> --external-access-token=<EAT from your Raygun user account settings>
+##### Android ProGuard/R8
+
+With `RAYGUN_TOKEN` set, upload the [ProGuard or R8 mapping file](https://raygun.com/documentation/language-guides/android/crash-reporting/proguard/)
+for your build. The CLI requires an explicit `--version`.
+
+```sh
+raygun-cli proguard --app-id=APP_ID --version=1.2.3 --path=mapping.txt
 ```
 
 Use `--overwrite` to replace an existing mapping. Omit the flag or use
@@ -314,28 +322,15 @@ Invalid file extension:
 Uploading: <somewhere>/mapping.map
 Error uploading Proguard/R8 mapping file: 400
 Response: File must have .txt extension
-
-Invalid external access token:
-
-Uploading: <somewhere>/mapping.txt
-Error uploading Proguard/R8 mapping file: 401
-Response: {"Status":"Failure","Message":"Authorization Failed"}
 ```
 
-#### iOS dSYM Uploader
+##### Apple dSYM
 
-Upload dSYM files for iOS to [raygun.com](https://raygun.com).
+With `RAYGUN_TOKEN` set, upload a [zipped dSYM](https://raygun.com/documentation/language-guides/apple/crash-reporting/advanced-setup/#symbolication)
+for your build:
 
-Documentation: https://raygun.com/documentation/language-guides/apple/crash-reporting/advanced-setup/#symbolication
-
-```
-raygun-cli dsym <arguments>
-```
-
-Minimal required arguments are:
-
-```
-raygun-cli dsym --app-id=APP_ID --path=<Path to dSYM zip file> --external-access-token=<EAT from your Raygun user account settings>
+```sh
+raygun-cli dsym --app-id=APP_ID --path=app.dSYM.zip
 ```
 
 The upload succeeds only when Raygun returns HTTP 200 and `Status: Success`.
@@ -349,12 +344,6 @@ Success:
 Uploading: <somewhere>/app.dSYM.zip
 Success uploading dSYM file: 200
 Result: {"Status":"Success","Message":"dSYM files uploaded"}
-
-Wrong External Access Token:
-
-Uploading: <somewhere>/app.dSYM.zip
-Error uploading dSYM file: 302
-Response: 
 
 Invalid dSYM file:
 

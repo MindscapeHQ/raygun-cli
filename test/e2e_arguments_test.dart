@@ -91,14 +91,14 @@ void main() {
     'proguard': [
       'proguard',
       '--app-id=test-app',
-      '--external-access-token=test-token',
+      '--token=test-token',
       '--path=mapping.txt',
       '--version=1.2.3',
     ],
     'dsym': [
       'dsym',
       '--app-id=test-app',
-      '--external-access-token=test-token',
+      '--token=test-token',
       '--path=dsym.zip',
     ],
   };
@@ -258,8 +258,9 @@ void main() {
           );
           expect(result.stdout, contains('TEST REQUEST:'));
           expect(result.stdout, contains(diagnostic));
-          if (entry.key == 'proguard' && response == '401') {
-            expect(result.stdout, contains('Authorization Failed'));
+          if (response == '401' &&
+              const {'proguard', 'dsym'}.contains(entry.key)) {
+            expect(result.stdout, contains('Unauthorized'));
           }
           expect(result.stdout, isNot(contains('Usage: raygun-cli')));
           final output = '${result.stdout}\n${result.stderr}';
@@ -533,9 +534,9 @@ void main() {
           0,
           reason: '${result.stdout}\n${result.stderr}',
         );
-        expect(bodies.single, contains('name="version"\r\n\r\n1.2.3'));
+        expect(bodies.single, contains('name="Version"\r\n\r\n1.2.3'));
         expect(
-          bodies.single.contains('name="overwrite"\r\n\r\ntrue'),
+          bodies.single.contains('name="Overwrite"\r\n\r\ntrue'),
           overwrite,
         );
       });
@@ -600,6 +601,58 @@ void main() {
   });
 
   group('E2E: configuration error boundaries', () {
+    for (final name in ['proguard', 'dsym']) {
+      final args = invocations[name]!.where(
+        (arg) => !arg.startsWith('--token='),
+      );
+      for (final source in ['environment', 'file']) {
+        test('$name uses the personal access token from $source', () async {
+          File(
+            p.join(tempDir.path, '.env'),
+          ).writeAsStringSync('RAYGUN_TOKEN=file-token\n');
+          final result = await runCli(
+            ['-v', ...args],
+            response: 'success',
+            environment: {
+              if (source == 'environment') 'RAYGUN_TOKEN': 'environment-token',
+              'CLI_TEST_EXPECT_TOKEN': '$source-token',
+            },
+          );
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(result.exitCode, 0, reason: output);
+          expect(output, contains('TEST REQUEST: POST'));
+          expect(output, isNot(contains('$source-token')));
+        });
+      }
+
+      test(
+        '$name rejects the old token option even with a configured PAT',
+        () async {
+          final result = await runCli(
+            ['-v', ...args, '--external-access-token=old-secret'],
+            response: 'success',
+            environment: {'RAYGUN_TOKEN': 'new-secret'},
+          );
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(result.exitCode, 2, reason: output);
+          expect(output, contains('--token'));
+          expect(output, contains('cr.symbols:write'));
+          expect(output, isNot(contains('secret')));
+          expect(output, isNot(contains('TEST REQUEST:')));
+        },
+      );
+
+      test('$name rejects an app ID that changes the upload target', () async {
+        final result = await runCli([
+          ...invocations[name]!,
+          '--app-id=other?overwrite=true',
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, contains('app-id'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
     for (final explicit in [false, true]) {
       test('invalid UTF-8 config exits 2 (explicit=$explicit)', () async {
         File(p.join(tempDir.path, '.env')).writeAsBytesSync([0xff]);

@@ -32,6 +32,24 @@ class RaygunMultipartRequestBuilder {
     _request = MultipartRequest(requestType, Uri.parse(url));
   }
 
+  /// Builds a v3 symbol upload with the application ID in a single path segment.
+  factory RaygunMultipartRequestBuilder.nativeSymbol({
+    required String appId,
+    required String token,
+    required String type,
+  }) {
+    if (appId.isEmpty ||
+        appId == '.' ||
+        appId == '..' ||
+        appId.contains(RegExp(r'[^a-zA-Z0-9._~-]'))) {
+      throw const UsageException('Invalid "--app-id" for symbol upload');
+    }
+    return RaygunMultipartRequestBuilder(
+      'https://api.raygun.com/v3/applications/$appId/symbols/$type',
+      'POST',
+    ).addBearerToken(token);
+  }
+
   RaygunMultipartRequestBuilder addBearerToken(String token) {
     _request.headers['Authorization'] = _bearerHeader(token);
     return this;

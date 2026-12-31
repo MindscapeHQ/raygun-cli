@@ -30,9 +30,10 @@ class DsymCommand extends RaygunCommand {
       )
       ..addOption('app-id', mandatory: true, help: 'Raygun application ID')
       ..addOption(
-        'external-access-token',
+        'token',
         mandatory: true,
-        help: 'Raygun external access token',
+        help:
+            'Raygun personal access token with cr.symbols:write (RAYGUN_TOKEN)',
       )
       ..addOption('path', mandatory: true, help: 'Path to the dSYM zip file');
   }

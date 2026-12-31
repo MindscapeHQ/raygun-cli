@@ -64,6 +64,12 @@ Future<void> main(List<String> arguments) async {
   } on ArgParserException catch (e) {
     // The parser's message can include a credential consumed as a value.
     print('Error: Invalid argument: ${e.argumentName ?? 'unknown option'}');
+    if (e.argumentName == '--external-access-token') {
+      print(
+        'ProGuard and dSYM uploads now require a personal access token with '
+        'cr.symbols:write. Use --token or RAYGUN_TOKEN instead.',
+      );
+    }
     print('');
     printUsage(argParser);
     exitCode = 2;

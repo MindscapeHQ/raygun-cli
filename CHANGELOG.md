@@ -1,5 +1,10 @@
 ## Unreleased
 
+- BREAKING (next major release): `proguard` and `dsym` now use Raygun API v3.
+  Remove `--external-access-token` and supply a personal access token with
+  `cr.symbols:write` via `RAYGUN_TOKEN` or `--token`. The CLI rejects the old
+  flag with exit code `2`. Dart callers of `uploadProguardMapping()` and
+  `uploadDsym()` must replace `externalAccessToken:` with `token:`.
 - BREAKING (next major release): Normalize every command to exit `0` on success
   or informational output, `1` on operation failures or unexpected errors, and
   `2` on invalid input or configuration. Partial bulk uploads return `1`.

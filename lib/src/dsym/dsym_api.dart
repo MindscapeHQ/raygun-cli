@@ -12,14 +12,15 @@ class DsymApi {
   /// Returns true if the upload was successful.
   Future<bool> uploadDsym({
     required String appId,
-    required String externalAccessToken,
+    required String token,
     required String path,
   }) async {
     print('Uploading: $path');
 
-    final request = RaygunMultipartRequestBuilder(
-      'https://app.raygun.com/dashboard/$appId/settings/symbols?authToken=$externalAccessToken',
-      'POST',
+    final request = RaygunMultipartRequestBuilder.nativeSymbol(
+      appId: appId,
+      token: token,
+      type: 'dsym',
     ).addFile('DsymFile', path).build();
 
     try {

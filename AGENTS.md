@@ -304,14 +304,14 @@ dart run bin/raygun_cli.dart proguard \
   --app-id=XXX \
   --version=1.0.0 \
   --path=mapping.txt \
-  --external-access-token=EAT \
+  --token=YYY \
   --overwrite
 
 # iOS dSYM upload
 dart run bin/raygun_cli.dart dsym \
   --app-id=XXX \
   --path=path/to/dsym.zip \
-  --external-access-token=EAT
+  --token=YYY
 ```
 
 ### Environment Variables
