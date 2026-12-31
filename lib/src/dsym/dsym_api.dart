@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:http/http.dart' as http;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
@@ -17,11 +15,6 @@ class DsymApi {
     required String externalAccessToken,
     required String path,
   }) async {
-    final file = File(path);
-    if (!file.existsSync()) {
-      print('$path: file not found!');
-      return false;
-    }
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(
@@ -33,7 +26,8 @@ class DsymApi {
       final response = await httpClient.send(request);
       final responseBody = await response.stream.bytesToString();
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 &&
+          decodeResponseObject(responseBody)['Status'] == 'Success') {
         print('Success uploading dSYM file: ${response.statusCode}');
         print('Result: $responseBody');
         return true;
@@ -43,7 +37,7 @@ class DsymApi {
       print('Response: $responseBody');
       return false;
     } catch (e) {
-      print('Exception while uploading dSYM file: $e');
+      print('Exception while uploading dSYM file: ${requestErrorMessage(e)}');
       return false;
     }
   }

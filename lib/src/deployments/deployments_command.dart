@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 import 'package:raygun_cli/src/deployments/deployments.dart';
@@ -69,27 +67,19 @@ class DeploymentsCommand extends RaygunCommand {
       ..addOption('comment', mandatory: false, help: 'Deployment comment');
   }
 
-  /// Executes the deployment command and exits with a process status code.
+  /// Executes the deployment command without terminating the process.
   @override
-  void execute(ArgResults command, bool verbose) {
+  Future<bool> execute(ArgResults command, bool verbose) async {
     if (command.wasParsed('help')) {
       print('Usage: raygun-cli $name <arguments>');
       print(buildParser().usage);
-      exit(0);
+      return true;
     }
 
-    Deployments(command: command, verbose: verbose, deploymentsApi: api)
-        .notify()
-        .then((success) {
-          if (success) {
-            exit(0);
-          } else {
-            exit(1);
-          }
-        })
-        .catchError((error) {
-          print('Error creating deployment: $error');
-          exit(2);
-        });
+    return Deployments(
+      command: command,
+      verbose: verbose,
+      deploymentsApi: api,
+    ).notify();
   }
 }

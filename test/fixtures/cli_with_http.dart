@@ -1,0 +1,188 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
+import 'package:http/testing.dart';
+
+import '../../bin/raygun_cli.dart' as cli;
+
+/// Runs the real CLI with a controlled transport, never the live Raygun API.
+Future<void> main(List<String> arguments) async {
+  final scenario = Platform.environment['CLI_TEST_RESPONSE'] ?? 'success';
+  await http.runWithClient(() => cli.main(arguments), () {
+    final server = Platform.environment['CLI_TEST_SERVER'];
+    if (server != null) return _LocalClient(Uri.parse(server));
+    if (scenario == 'stream-error' || scenario == 'stream-error-created') {
+      return MockClient.streaming((request, body) async {
+        await body.drain<void>();
+        print('TEST REQUEST: ${request.method}');
+        return http.StreamedResponse(
+          Stream<List<int>>.multi((controller) {
+            controller.add(utf8.encode('{"partial":'));
+            controller.addError(
+              http.ClientException('Simulated response stream failure'),
+            );
+            controller.close();
+          }),
+          scenario == 'stream-error-created' ? 201 : 200,
+        );
+      });
+    }
+    return MockClient((request) async {
+      print('TEST REQUEST: ${request.method}');
+      final token = Platform.environment['CLI_TEST_EXPECT_TOKEN'];
+      final key = Platform.environment['CLI_TEST_EXPECT_KEY'];
+      if (token != null &&
+          request.headers['Authorization'] != 'Bearer $token') {
+        throw StateError('Unexpected deployment token');
+      }
+      if (key != null &&
+          !request.url.path.endsWith('/api-key/$key/deployments')) {
+        throw StateError('Unexpected deployment API key');
+      }
+      switch (scenario) {
+        case 'connection':
+          throw http.ClientException(
+            'Simulated connection failure',
+            request.url,
+          );
+        case 'timeout':
+          throw TimeoutException('Simulated timeout');
+        case 'unexpected':
+          throw RangeError('Simulated unexpected failure');
+        case 'transport-format':
+          throw const FormatException('Simulated transport decoding failure');
+        case 'transport-json-unsupported':
+          throw JsonUnsupportedObjectError(double.infinity);
+        case 'transport-stack-overflow':
+          throw StackOverflowError();
+        case 'malformed':
+          return http.Response('not JSON', 200);
+        case 'proguard-false':
+          return http.Response('false', 200);
+        case 'proguard-text':
+          return http.Response('Upload successful', 200);
+        case 'proguard-string':
+          return http.Response('"true"', 200);
+        case 'login-page':
+          return http.Response('<html>Sign in</html>', 200);
+        case 'malformed-created':
+          return http.Response('not JSON', 201);
+        case 'missing-identifier':
+          return http.Response(
+            '{"version":"1.2.3","applicationIdentifier":"test-app"}',
+            201,
+          );
+        case 'dsym-failure':
+          return http.Response(
+            '{"Status":"Failure","Message":"No dSYM file found"}',
+            200,
+          );
+        case 'empty-bulk':
+          return http.Response('{"sourceMaps":[],"failures":[]}', 200);
+        case 'invalid-utf8':
+          return http.Response.bytes([0xff], 200);
+        case 'invalid-shape':
+          return http.Response('true', 200);
+        case 'symbols-populated':
+          return http.Response(
+            '[{"identifier":"symbol-123","applicationIdentifier":"test-app",'
+            '"name":"app.android-arm64.symbols","version":"1.2.3"}]',
+            200,
+          );
+        case 'duplicate-url':
+          return http.Response(
+            '{"sourceMaps":[{"fileName":"app.js.map"}],"failures":['
+            '{"fileName":"app.js","reason":"urlmap contains duplicate url '
+            'https://example.com/app.js. Mapping from app.js will be ignored."},'
+            '{"fileName":"app.js","reason":"app.js does not have a url in the urlmap."}]}',
+            200,
+          );
+        case 'partial':
+          return http.Response(
+            '{"sourceMaps":[{"fileName":"app.js.map"}],'
+            '"failures":[{"fileName":"app.js","reason":"Invalid source file"}]}',
+            200,
+          );
+      }
+      if (request.url.path.startsWith('/upload/proguardsymbols/')) {
+        switch (scenario) {
+          case 'success':
+            return http.Response('true', 200);
+          case '401':
+            return http.Response(
+              '{"Status":"Failure","Message":"Authorization Failed"}',
+              401,
+            );
+          case 'proguard-duplicate':
+            return http.Response(
+              'File 1.2.3 already exists. Please set overwrite=true if you really want to overwrite it.',
+              400,
+            );
+          case 'proguard-extension':
+            return http.Response('File must have .txt extension', 400);
+        }
+      }
+      final status = int.tryParse(scenario);
+      if (status != null) {
+        return http.Response('Simulated rejection', status);
+      }
+      if (request.url.path.endsWith('/bulk')) {
+        return http.Response(
+          '{"sourceMaps":[{"fileName":"app.js.map"},{"fileName":"app.js"}],'
+          '"failures":[]}',
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/deployments')) {
+        return http.Response(
+          '{"identifier":"deployment-123","version":"1.2.3",'
+          '"applicationIdentifier":"test-app"}',
+          201,
+        );
+      }
+      if (request.method == 'DELETE') {
+        return http.Response('', 204);
+      }
+      if (request.method == 'GET') {
+        return http.Response('[]', 200);
+      }
+      if (request.url.path.endsWith('/settings/symbols')) {
+        return http.Response(
+          '{"Status":"Success","Message":"dSYM files uploaded"}',
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/flutter-symbols')) {
+        return http.Response('{"name":"app.symbols","version":"1.2.3"}', 200);
+      }
+      if (request.url.path.endsWith('/source-maps')) {
+        return http.Response('{"fileName":"app.js.map"}', 200);
+      }
+      throw StateError('Unexpected test request');
+    });
+  });
+}
+
+/// Forwards the real CLI's requests to a loopback server with persistent sockets.
+class _LocalClient extends http.BaseClient {
+  _LocalClient(this.uri);
+
+  final Uri uri;
+  final IOClient client = IOClient(
+    HttpClient()..idleTimeout = const Duration(minutes: 1),
+  );
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final forwarded = http.Request(request.method, uri)
+      ..bodyBytes = await request.finalize().toBytes()
+      ..headers.addAll(request.headers);
+    return client.send(forwarded);
+  }
+
+  @override
+  void close() => client.close();
+}

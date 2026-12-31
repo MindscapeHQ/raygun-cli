@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 import 'package:raygun_cli/src/dsym/dsym.dart';
@@ -39,27 +37,15 @@ class DsymCommand extends RaygunCommand {
       ..addOption('path', mandatory: true, help: 'Path to the dSYM zip file');
   }
 
-  /// Executes the dSYM upload command and exits with a process status code.
+  /// Executes the dSYM upload without terminating the process.
   @override
-  void execute(ArgResults command, bool verbose) {
+  Future<bool> execute(ArgResults command, bool verbose) async {
     if (command.wasParsed('help')) {
       print('Usage: raygun-cli $name <arguments>');
       print(buildParser().usage);
-      exit(0);
+      return true;
     }
 
-    Dsym(command: command, verbose: verbose, api: api)
-        .upload()
-        .then((success) {
-          if (success) {
-            exit(0);
-          } else {
-            exit(1);
-          }
-        })
-        .catchError((error) {
-          print('Error uploading dSYM file: $error');
-          exit(2);
-        });
+    return Dsym(command: command, verbose: verbose, api: api).upload();
   }
 }

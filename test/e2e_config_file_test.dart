@@ -9,14 +9,11 @@ import 'package:test/test.dart';
 /// `--config-file` handling → `ConfigFile` discovery → `ConfigProp.load`
 /// resolution → values reaching the command code.
 ///
-/// Strategy: we use the `deployments` command with `--verbose`, which prints
-/// the resolved values (`token: ...`, `api-key: ...`) before attempting the
-/// HTTP call. We assert on those verbose lines. The HTTP call itself will
-/// fail (network/401), which is expected and irrelevant — we only care that
-/// the credentials flowed through correctly.
+/// Uses the real CLI with a controlled HTTP transport so credential resolution
+/// and successful exits are checked without contacting the live Raygun API.
 void main() {
   late Directory tempDir;
-  final cliEntry = p.absolute('bin/raygun_cli.dart');
+  final cliEntry = p.absolute('test/fixtures/cli_with_http.dart');
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('raygun_cli_e2e_');
@@ -38,14 +35,26 @@ void main() {
     Directory cwd, {
     required List<String> args,
     Map<String, String> env = const {},
-  }) {
-    return Process.run(
+    (String, String)? expectedCredentials,
+  }) async {
+    final result = await Process.run(
       Platform.resolvedExecutable,
-      ['run', cliEntry, ...args],
+      ['run', '-Dno_default_http_client=true', cliEntry, ...args],
       workingDirectory: cwd.path,
-      environment: env,
+      environment: {
+        ...env,
+        'CLI_TEST_EXPECT_TOKEN': ?expectedCredentials?.$1,
+        'CLI_TEST_EXPECT_KEY': ?expectedCredentials?.$2,
+      },
       includeParentEnvironment: false,
     );
+    if (expectedCredentials case (final token, final key)) {
+      final output = '${result.stdout}\n${result.stderr}';
+      expect(output, contains('TEST REQUEST: POST'));
+      expect(output, isNot(contains(token)));
+      expect(output, isNot(contains(key)));
+    }
+    return result;
   }
 
   group('E2E: .env discovery', () {
@@ -57,13 +66,13 @@ void main() {
       final result = await runCli(
         tempDir,
         args: ['-v', 'deployments', '--version=1.0.0'],
+        expectedCredentials: ('tok-cwd-e2e', 'key-cwd-e2e'),
       );
       expect(
         result.stdout,
         contains('Loaded config from ${p.join(tempDir.path, '.env')}'),
       );
-      expect(result.stdout, contains('token: tok-cwd-e2e'));
-      expect(result.stdout, contains('api-key: key-cwd-e2e'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
 
     test('CLI walks up parent directories to find .env', () async {
@@ -78,13 +87,13 @@ void main() {
         nested,
         args: ['-v', 'deployments', '--version=1.0.0'],
         env: {'HOME': tempDir.path},
+        expectedCredentials: ('tok-parent', 'key-parent'),
       );
       expect(
         result.stdout,
         contains('Loaded config from ${p.join(tempDir.path, '.env')}'),
       );
-      expect(result.stdout, contains('token: tok-parent'));
-      expect(result.stdout, contains('api-key: key-parent'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 
@@ -111,11 +120,15 @@ void main() {
             'deployments',
             '--version=1.0.0',
           ],
+          expectedCredentials: ('tok-explicit', 'key-explicit'),
         );
         expect(result.stdout, contains('Loaded config from $altPath'));
-        expect(result.stdout, contains('token: tok-explicit'));
-        expect(result.stdout, contains('api-key: key-explicit'));
         expect(result.stdout, isNot(contains('tok-cwd-should-not-win')));
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
       } finally {
         altDir.deleteSync(recursive: true);
       }
@@ -154,11 +167,11 @@ void main() {
           '--api-key=key-from-arg',
         ],
         env: {'RAYGUN_TOKEN': 'tok-from-env', 'RAYGUN_API_KEY': 'key-from-env'},
+        expectedCredentials: ('tok-from-arg', 'key-from-arg'),
       );
-      expect(result.stdout, contains('token: tok-from-arg'));
-      expect(result.stdout, contains('api-key: key-from-arg'));
       expect(result.stdout, isNot(contains('tok-from-env')));
       expect(result.stdout, isNot(contains('tok-from-file')));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
 
     test(
@@ -175,10 +188,14 @@ void main() {
             'RAYGUN_TOKEN': 'tok-from-env',
             'RAYGUN_API_KEY': 'key-from-env',
           },
+          expectedCredentials: ('tok-from-env', 'key-from-env'),
         );
-        expect(result.stdout, contains('token: tok-from-env'));
-        expect(result.stdout, contains('api-key: key-from-env'));
         expect(result.stdout, isNot(contains('tok-from-file')));
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
       },
       timeout: const Timeout(Duration(seconds: 90)),
     );
@@ -191,9 +208,9 @@ void main() {
       final result = await runCli(
         tempDir,
         args: ['-v', 'deployments', '--version=1.0.0'],
+        expectedCredentials: ('tok-only-in-file', 'key-only-in-file'),
       );
-      expect(result.stdout, contains('token: tok-only-in-file'));
-      expect(result.stdout, contains('api-key: key-only-in-file'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
 
     test('mixed: env supplies token, .env supplies api-key', () async {
@@ -202,9 +219,9 @@ void main() {
         tempDir,
         args: ['-v', 'deployments', '--version=1.0.0'],
         env: {'RAYGUN_TOKEN': 'tok-from-env'},
+        expectedCredentials: ('tok-from-env', 'key-from-file'),
       );
-      expect(result.stdout, contains('token: tok-from-env'));
-      expect(result.stdout, contains('api-key: key-from-file'));
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 
@@ -291,13 +308,13 @@ void main() {
         tempDir,
         args: ['-v', 'deployments', '--version=1.0.0'],
         env: {'RAYGUN_TOKEN': 'tok-from-env', 'RAYGUN_API_KEY': 'key-from-env'},
+        expectedCredentials: ('tok-from-env', 'key-from-env'),
       );
-      expect(result.stdout, contains('token: tok-from-env'));
-      expect(result.stdout, contains('api-key: key-from-env'));
       expect(
         result.stdout,
         contains('[VERBOSE] Resolved token from environment variable'),
       );
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 }

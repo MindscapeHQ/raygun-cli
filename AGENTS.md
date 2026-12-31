@@ -39,33 +39,18 @@ bin/raygun_cli.dart → lib/src/[command]/[command]_command.dart → *_api.dart
 - **Imports**: Standard library first, then package imports, then relative imports
 - **Naming**: Snake_case for files/dirs, camelCase for variables, PascalCase for classes
 - **Functions**: Use `Future<bool>` for async operations, return success/failure status
-- **Errors**: Print error messages to console, return false on failure
+- **Errors**: Throw `UsageException` for invalid input/configuration; return false for operation failures
 - **Types**: Use explicit types for public APIs, required named parameters preferred
 - **Strings**: Use single quotes, string interpolation with $variable or ${expression}
 - **Comments**: Use /// for public API documentation, avoid inline comments
 
 ## Error Handling & Exit Codes
-Standard error handling patterns used throughout:
-- **Exit code 0**: Success
-- **Exit code 1**: Failure (operation didn't succeed)
-- **Exit code 2**: Error (exception or invalid input)
-- Print errors to console before returning/exiting
-- Use `Future<bool>` return type for async operations
-- Chain with `.then()` and `.catchError()` for error handling
-
-Example:
-```dart
-run().then((result) {
-  if (result) {
-    exit(0);
-  } else {
-    exit(2);
-  }
-}).catchError((e) {
-  print('Error: $e');
-  exit(2);
-});
-```
+- This branch implements the next-major-release contract from #89. Do not release it as a 2.x patch or minor version.
+- The CLI entry point alone sets process exit codes: `0` for success/help/version, `1` for operation failures and unexpected errors, `2` for invalid input or configuration.
+- Commands implement `Future<bool> execute(...)` and never call `exit()`. Await operations so the entry point handles their errors.
+- Throw `UsageException` for invalid local input before sending a request. Do not classify malformed server responses or transport exceptions as usage errors.
+- Use `requireOption()` for required non-config options, including whitespace validation; use `ConfigProp.load()` for credentials with fallbacks.
+- `test/e2e_arguments_test.dart` exercises compiled CLI subprocesses. Its controlled HTTP fixture replaces the transport, not commands or exit-code handling, and disables default HTTP clients to prevent live API requests.
 
 ## Command Implementation Patterns
 All commands extend the `RaygunCommand` abstract class:
@@ -84,13 +69,13 @@ class MyCommand extends RaygunCommand {
   ArgParser buildParser() { /* ... */ }
 
   @override
-  void execute(ArgResults command, bool verbose) { /* ... */ }
+  Future<bool> execute(ArgResults command, bool verbose) async { /* ... */ }
 }
 ```
 
 ### Command Patterns
-- **Help Flag**: Always check for `--help` flag first and exit(0)
-- **Config Loading**: Use `ConfigProp.load()` for app-id, token, api-key (exits if missing)
+- **Help Flag**: Check `--help` first and return true without loading configuration
+- **Config Loading**: Use `ConfigProp.load()` for app-id, token, api-key (throws `UsageException` if missing)
 - **Subcommands**: Use `ArgParser.addCommand()` (see symbols: upload/list/delete)
 - **Verbose Flag**: Available in all commands (inherited from main parser)
 - **Mandatory Args**: Use `mandatory: true` in ArgParser for required flags
@@ -254,7 +239,7 @@ dart compile exe bin/raygun_cli.dart -o raygun-cli
 
 ### Validation Order
 1. Always validate `--help` flag first before parsing other args
-2. `ConfigProp.load()` calls `exit(2)` if required config is missing
+2. `ConfigProp.load()` throws `UsageException` if required config is missing
 3. Check mandatory args before executing business logic
 
 ### File Operations
@@ -268,7 +253,7 @@ dart compile exe bin/raygun_cli.dart -o raygun-cli
 - Use `command.command?.name` to get subcommand name
 
 ### Async Patterns
-- Prefer `.then()` and `.catchError()` over try/catch for CLI commands
+- Await command operations; the CLI entry point handles usage errors and unexpected exceptions
 - Always handle errors gracefully with user-friendly messages
 - Use `Future<bool>` for operations that can succeed or fail
 

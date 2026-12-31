@@ -96,6 +96,35 @@ Example:
 raygun-cli deployments --help
 ```
 
+#### Exit codes (next major release)
+
+The unreleased exit-code contract applies to every command:
+
+| Code | Meaning | Examples |
+| --- | --- | --- |
+| `0` | Success or informational output | Completed upload, help, version |
+| `1` | Operation failure or unexpected error | Rejected request, network failure, partial bulk upload, malformed server response |
+| `2` | Invalid input or configuration | Missing credentials, unknown option, missing or unreadable input file, invalid ZIP or URL-map JSON |
+
+A missing token or a bearer token containing a newline returns `2`. If Raygun
+rejects the supplied token, the CLI returns `1`.
+Invalid bulk-upload inputs return `2` before a request is sent. A valid request
+with some files rejected by Raygun returns `1`, even if others uploaded successfully.
+
+If a value looks like an option, use `=` to pass it explicitly. For example,
+`--comment=--help` sets a deployment comment. `--comment --help` reports a
+missing value rather than treating the next option as the comment.
+
+This is a breaking change from 2.x, where sourcemap and symbols operation failures
+return `2`, and some validation failures in other commands return `1`. Scripts
+that distinguish `1` from `2` must adopt the new meanings when upgrading to the
+next major version. Scripts that treat any nonzero code as failure need no change.
+
+For Dart integrations, `execute()` now returns `Future<bool>` instead of exiting
+the process. Invalid input and missing configuration throw `UsageException`;
+operation failures return `false` or propagate an unexpected exception. The CLI
+entry point alone maps these outcomes to process exit codes.
+
 #### Configuration parameters
 
 All `raygun-cli` commands share the same configuration parameters.
@@ -136,7 +165,8 @@ treated as **unset** at every tier (CLI argument, environment variable, and
 [`example/.env.example`](example/.env.example) and forgetting to fill in a
 value — or fat-fingering an env var to whitespace — surfaces a friendly
 `Error: Missing "..."` instead of an opaque HTTP error from the Raygun API.
-Run with `-v` / `--verbose` to see exactly which source supplied each value.
+Use `-v` or `--verbose` to see which source supplied each credential. The CLI
+logs the source without printing the token or API key.
 
 Example `.env`:
 
@@ -160,7 +190,10 @@ raygun-cli sourcemap <arguments>
 
 Where the arguments are:
 
-- `uri` is the full URI where your project will be installed to.
+- `uri` is the full script URI shown in stack traces. Single-file and Flutter
+  uploads accept hosted HTTP(S) URLs and absolute app or file URIs, including
+  `capacitor://localhost/app.js`, `app:///app.js`, `webpack:///src/index.js`,
+  and `file:///app/main.js`. Relative paths and FTP URLs are invalid.
 - `input-map` is the map file to upload.
 
 ```
@@ -206,11 +239,16 @@ applies: CLI argument > environment variable > `.env` file.
   total, and 65 MB per file. The CLI uses conservative decimal MB limits
   (1 MB = 1,000,000 bytes) and checks declared ZIP sizes without extracting files.
 - Uploading a file to an existing URL replaces the stored source map/source file.
-- The command prints uploaded and failed counts, followed by each failure's
-  filename and reason. HTTP 200 can still contain partial failures. Exit code
-  `0` means complete success; `2` means an input error, HTTP/network error,
-  invalid response, or any partial failure. Successfully uploaded files are not
-  rolled back when other files fail.
+- The command counts each failed file once by basename and prints every error.
+  If Raygun reports two errors for one file, the summary might read
+  `Uploaded: 2; failed: 1; errors: 2`. If any error lacks a filename,
+  `failed (named files)` counts only the files Raygun identified.
+- HTTP 200 can still contain partial failures. Under the
+  next-major exit-code contract, `0` means complete success; `1` means an
+  HTTP/network error, invalid response, or any partial failure; and `2` means
+  invalid input or configuration. If Raygun reports neither uploads nor
+  failures for a nonempty ZIP, the CLI returns `1`. Raygun doesn't roll back
+  successful uploads when other files fail.
 
 Use `raygun-cli sourcemap bulk-upload --help` for usage. Bulk upload does not
 accept the single-file/Flutter options `--platform`, `--input-map`, `--uri`,
@@ -222,6 +260,11 @@ To upload Flutter web sourcemaps to [raygun.com](https://raygun.com), navigate t
 
 The `input-map` argument is optional for Flutter web projects. 
 `raygun-cli` will try to find the `main.dart.js.map` file in `build/web/main.dart.js.map` automatically.
+
+Use `--uri` for the full script URI or `--base-uri` for the directory that
+contains `main.dart.js`. For example, `--base-uri=https://example.com/web`
+and `--base-uri=https://example.com/web/` both select
+`https://example.com/web/main.dart.js`.
 
 ```
 raygun-cli sourcemap -p flutter --uri=https://example.com/main.dart.js --app-id=APP_ID --token=TOKEN
@@ -243,8 +286,13 @@ raygun-cli proguard <arguments>
 Minimal required arguments are:
 
 ```
-raygun-cli proguard --app-id=APP_ID --version=<app version> --path=<Path to mapping.txt file> --external-access-token=<EAT from your Raygun user account settings> --overwrite
+raygun-cli proguard --app-id=APP_ID --version=<app version> --path=<Path to mapping.txt file> --external-access-token=<EAT from your Raygun user account settings>
 ```
+
+Use `--overwrite` to replace an existing mapping. Omit the flag or use
+`--no-overwrite` to keep the existing mapping. The CLI reports success only
+when Raygun returns HTTP 200 with the JSON boolean `true`. Any other response
+causes the CLI to exit with `1`.
 
 Example outputs:
 
@@ -261,12 +309,17 @@ Uploading: <somewhere>/mapping.txt
 Error uploading Proguard/R8 mapping file: 400
 Response: File 1.2.3.5 already exists. Please set overwrite=true if you really want to overwrite it.
 
-Wrong External Access Token:
+Invalid file extension:
+
+Uploading: <somewhere>/mapping.map
+Error uploading Proguard/R8 mapping file: 400
+Response: File must have .txt extension
+
+Invalid external access token:
 
 Uploading: <somewhere>/mapping.txt
-Error uploading Proguard/R8 mapping file: 302
-Response:
-
+Error uploading Proguard/R8 mapping file: 401
+Response: {"Status":"Failure","Message":"Authorization Failed"}
 ```
 
 #### iOS dSYM Uploader
@@ -284,6 +337,9 @@ Minimal required arguments are:
 ```
 raygun-cli dsym --app-id=APP_ID --path=<Path to dSYM zip file> --external-access-token=<EAT from your Raygun user account settings>
 ```
+
+The upload succeeds only when Raygun returns HTTP 200 and `Status: Success`.
+If Raygun rejects the archive, the CLI exits with `1` even on HTTP 200.
 
 Example outputs:
 
@@ -303,8 +359,8 @@ Response:
 Invalid dSYM file:
 
 Uploading: <somewhere>/invalid.zip
-Success uploading dSYM file: 200
-Result: {"Status":"Failure","Message":"No dSYM file found"}
+Error uploading dSYM file: 200
+Response: {"Status":"Failure","Message":"No dSYM file found"}
 ```
 
 #### Flutter obfuscation symbols

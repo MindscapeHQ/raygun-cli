@@ -1,8 +1,29 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart';
 import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/core/command_input.dart';
+
+/// Omits the request URI, which can contain an API key or access token.
+String requestErrorMessage(Object error) =>
+    error is ClientException ? error.message : error.toString();
+
+// Dart's HTTP header error includes the entire field, including the token.
+String _bearerHeader(String token) {
+  if (token.isEmpty || token.codeUnits.any((c) => c < 0x21 || c > 0x7e)) {
+    throw const UsageException('Invalid characters in bearer token');
+  }
+  return 'Bearer $token';
+}
+
+/// Decodes a Raygun response that must be a JSON object.
+Map<String, dynamic> decodeResponseObject(String body) {
+  final result = jsonDecode(body);
+  if (result is! Map<String, dynamic>) {
+    throw const FormatException('Expected a JSON object from Raygun');
+  }
+  return result;
+}
 
 class RaygunMultipartRequestBuilder {
   late final MultipartRequest _request;
@@ -12,15 +33,12 @@ class RaygunMultipartRequestBuilder {
   }
 
   RaygunMultipartRequestBuilder addBearerToken(String token) {
-    _request.headers['Authorization'] = 'Bearer $token';
+    _request.headers['Authorization'] = _bearerHeader(token);
     return this;
   }
 
   RaygunMultipartRequestBuilder addFile(String field, String filePath) {
-    final file = File(filePath);
-    if (!file.existsSync()) {
-      throw Exception('File not found: $filePath');
-    }
+    final file = requireInputFile(filePath);
     _request.files.add(
       MultipartFile(
         field,
@@ -51,7 +69,7 @@ class RaygunPostRequestBuilder {
   }
 
   RaygunPostRequestBuilder addBearerToken(String token) {
-    _request.headers['Authorization'] = 'Bearer $token';
+    _request.headers['Authorization'] = _bearerHeader(token);
     return this;
   }
 

@@ -20,10 +20,16 @@ void main() {
     });
 
     group('createDeployment', () {
+      const deployment = {
+        'identifier': 'test-deployment-id',
+        'applicationIdentifier': 'test-app-id',
+        'version': '1.0.0',
+      };
+
       test(
         'returns true when deployment creation is successful (201)',
         () async {
-          final responseBody = jsonEncode({'identifier': 'test-deployment-id'});
+          final responseBody = jsonEncode(deployment);
           final response = http.StreamedResponse(
             Stream.value(utf8.encode(responseBody)),
             201,
@@ -43,7 +49,7 @@ void main() {
       );
 
       test('returns true with all optional parameters', () async {
-        final responseBody = jsonEncode({'identifier': 'test-deployment-id'});
+        final responseBody = jsonEncode(deployment);
         final response = http.StreamedResponse(
           Stream.value(utf8.encode(responseBody)),
           200,
@@ -65,6 +71,28 @@ void main() {
         expect(result, true);
         verify(mockClient.send(any)).called(1);
       });
+
+      for (final (field, value) in [
+        ('identifier', '  '),
+        ('applicationIdentifier', null),
+        ('version', 1),
+      ]) {
+        test('rejects an invalid $field in a created deployment', () async {
+          final body = jsonEncode({...deployment, field: value});
+          when(mockClient.send(any)).thenAnswer(
+            (_) async =>
+                http.StreamedResponse(Stream.value(utf8.encode(body)), 201),
+          );
+          expect(
+            await deploymentsApi.createDeployment(
+              token: 'test-token',
+              apiKey: 'test-api-key',
+              version: '1.0.0',
+            ),
+            isFalse,
+          );
+        });
+      }
 
       test('returns false when deployment creation fails (400)', () async {
         final response = http.StreamedResponse(

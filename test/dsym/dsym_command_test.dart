@@ -1,5 +1,6 @@
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/dsym/dsym_api.dart';
 import 'package:raygun_cli/src/dsym/dsym.dart';
 import 'package:raygun_cli/src/dsym/dsym_command.dart';
@@ -50,7 +51,7 @@ void main() {
         ).called(1);
       });
 
-      test('upload returns false when path is missing', () async {
+      test('upload rejects a missing path', () async {
         final parser = command.buildParser();
         final results = parser.parse([
           '--app-id=test-app-id',
@@ -59,9 +60,7 @@ void main() {
 
         dsym = Dsym(command: results, verbose: false, api: mockApi);
 
-        final success = await dsym.upload();
-
-        expect(success, false);
+        await expectLater(dsym.upload(), throwsA(isA<UsageException>()));
         verifyNever(
           mockApi.uploadDsym(
             appId: anyNamed('appId'),
@@ -71,29 +70,24 @@ void main() {
         );
       });
 
-      test(
-        'upload returns false when external-access-token is missing',
-        () async {
-          final parser = command.buildParser();
-          final results = parser.parse([
-            '--app-id=test-app-id',
-            '--path=test.zip',
-          ]);
+      test('upload rejects a missing external-access-token', () async {
+        final parser = command.buildParser();
+        final results = parser.parse([
+          '--app-id=test-app-id',
+          '--path=test.zip',
+        ]);
 
-          dsym = Dsym(command: results, verbose: false, api: mockApi);
+        dsym = Dsym(command: results, verbose: false, api: mockApi);
 
-          final success = await dsym.upload();
-
-          expect(success, false);
-          verifyNever(
-            mockApi.uploadDsym(
-              appId: anyNamed('appId'),
-              externalAccessToken: anyNamed('externalAccessToken'),
-              path: anyNamed('path'),
-            ),
-          );
-        },
-      );
+        await expectLater(dsym.upload(), throwsA(isA<UsageException>()));
+        verifyNever(
+          mockApi.uploadDsym(
+            appId: anyNamed('appId'),
+            externalAccessToken: anyNamed('externalAccessToken'),
+            path: anyNamed('path'),
+          ),
+        );
+      });
     });
   });
 }

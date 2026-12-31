@@ -1,5 +1,6 @@
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/deployments/deployments_api.dart';
 import 'package:raygun_cli/src/deployments/deployments.dart';
 import 'package:raygun_cli/src/deployments/deployments_command.dart';
@@ -17,6 +18,29 @@ void main() {
     setUp(() {
       mockApi = MockDeploymentsApi();
       command = DeploymentsCommand(api: mockApi);
+    });
+
+    test('execute rejects an option swallowed as a comment', () async {
+      when(
+        mockApi.createDeployment(
+          token: 'test-token',
+          apiKey: 'test-key',
+          version: '1',
+          comment: '--token=CANARY',
+        ),
+      ).thenAnswer((_) async => true);
+      final args = command.buildParser().parse([
+        '--token=test-token',
+        '--api-key=test-key',
+        '--version=1',
+        '--comment',
+        '--token=CANARY',
+      ]);
+      await expectLater(
+        command.execute(args, false),
+        throwsA(isA<UsageException>()),
+      );
+      verifyZeroInteractions(mockApi);
     });
 
     group('notify', () {
@@ -116,7 +140,7 @@ void main() {
         },
       );
 
-      test('notify returns false when version is missing', () async {
+      test('notify rejects a missing version', () async {
         final parser = command.buildParser();
         final results = parser.parse([
           '--token=test-token',
@@ -129,9 +153,7 @@ void main() {
           deploymentsApi: mockApi,
         );
 
-        final success = await deployments.notify();
-
-        expect(success, false);
+        await expectLater(deployments.notify(), throwsA(isA<UsageException>()));
         verifyNever(
           mockApi.createDeployment(
             token: anyNamed('token'),

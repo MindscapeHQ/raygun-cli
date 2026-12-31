@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 import 'package:raygun_cli/src/proguard/proguard.dart';
@@ -55,27 +53,15 @@ class ProguardCommand extends RaygunCommand {
       );
   }
 
-  /// Executes the ProGuard/R8 upload command and exits with a process status code.
+  /// Executes the ProGuard/R8 upload without terminating the process.
   @override
-  void execute(ArgResults command, bool verbose) {
+  Future<bool> execute(ArgResults command, bool verbose) async {
     if (command.wasParsed('help')) {
       print('Usage: raygun-cli $name <arguments>');
       print(buildParser().usage);
-      exit(0);
+      return true;
     }
 
-    Proguard(command: command, verbose: verbose, api: api)
-        .upload()
-        .then((success) {
-          if (success) {
-            exit(0);
-          } else {
-            exit(1);
-          }
-        })
-        .catchError((error) {
-          print('Error uploading ProGuard mapping file: $error');
-          exit(2);
-        });
+    return Proguard(command: command, verbose: verbose, api: api).upload();
   }
 }

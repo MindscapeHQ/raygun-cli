@@ -26,7 +26,12 @@ void main() {
         final testFile = File('test_symbols.txt');
         testFile.writeAsStringSync('test symbols content');
 
-        final response = http.StreamedResponse(Stream.value([]), 200);
+        final response = http.StreamedResponse(
+          Stream.value(
+            utf8.encode('{"name":"test_symbols.txt","version":"1.0.0"}'),
+          ),
+          200,
+        );
 
         when(mockClient.send(any)).thenAnswer((_) async => response);
 

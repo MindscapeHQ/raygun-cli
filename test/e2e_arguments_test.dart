@@ -1,25 +1,148 @@
+@Timeout(Duration(minutes: 2))
+library;
+
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 void main() {
   late Directory tempDir;
+  late Directory binaries;
+  late String cliBinary;
+  late String controlledCliBinary;
   final cliEntry = p.absolute('bin/raygun_cli.dart');
+  final controlledCliEntry = p.absolute('test/fixtures/cli_with_http.dart');
+
+  setUpAll(() async {
+    binaries = Directory.systemTemp.createTempSync('raygun_cli_binaries_');
+    addTearDown(() => binaries.deleteSync(recursive: true));
+    final extension = Platform.isWindows ? '.exe' : '';
+    cliBinary = p.join(binaries.path, 'raygun-cli$extension');
+    controlledCliBinary = p.join(binaries.path, 'controlled-cli$extension');
+    for (final (source, binary) in [
+      (cliEntry, cliBinary),
+      (controlledCliEntry, controlledCliBinary),
+    ]) {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'compile',
+        'exe',
+        if (source == controlledCliEntry) '-Dno_default_http_client=true',
+        source,
+        '-o',
+        binary,
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    }
+  });
+
+  final invocations = <String, List<String>>{
+    'sourcemap': [
+      'sourcemap',
+      '--app-id=test-app',
+      '--token=test-token',
+      '--uri=https://example.com/app.js',
+      '--input-map=app.js.map',
+    ],
+    'flutter sourcemap': [
+      'sourcemap',
+      '--platform=flutter',
+      '--app-id=test-app',
+      '--token=test-token',
+      '--base-uri=https://example.com/',
+    ],
+    'bulk sourcemap': [
+      'sourcemap',
+      'bulk-upload',
+      '--app-id=test-app',
+      '--token=test-token',
+      '--path=sources.zip',
+      '--url-map=urlmap.json',
+    ],
+    'symbols upload': [
+      'symbols',
+      'upload',
+      '--app-id=test-app',
+      '--token=test-token',
+      '--path=app.symbols',
+      '--version=1.2.3',
+    ],
+    'symbols list': [
+      'symbols',
+      'list',
+      '--app-id=test-app',
+      '--token=test-token',
+    ],
+    'symbols delete': [
+      'symbols',
+      'delete',
+      '--app-id=test-app',
+      '--token=test-token',
+      '--id=symbol-123',
+    ],
+    'deployments': [
+      'deployments',
+      '--token=test-token',
+      '--api-key=test-key',
+      '--version=1.2.3',
+    ],
+    'proguard': [
+      'proguard',
+      '--app-id=test-app',
+      '--external-access-token=test-token',
+      '--path=mapping.txt',
+      '--version=1.2.3',
+    ],
+    'dsym': [
+      'dsym',
+      '--app-id=test-app',
+      '--external-access-token=test-token',
+      '--path=dsym.zip',
+    ],
+  };
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('raygun_cli_arguments_');
+    for (final name in [
+      'app.js.map',
+      'app.symbols',
+      'mapping.txt',
+      'dsym.zip',
+      'build/web/main.dart.js.map',
+    ]) {
+      File(p.join(tempDir.path, name))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('test input');
+    }
+    final archive = Archive()
+      ..add(ArchiveFile.string('app.js.map', '{"version":3}'))
+      ..add(ArchiveFile.string('app.js', 'console.log("source");'));
+    File(
+      p.join(tempDir.path, 'sources.zip'),
+    ).writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+    File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+      jsonEncode([
+        for (final name in ['app.js.map', 'app.js'])
+          {'filename': name, 'url': 'https://example.com/$name'},
+      ]),
+    );
   });
 
   tearDown(() {
     tempDir.deleteSync(recursive: true);
   });
 
-  Future<ProcessResult> runCli(List<String> args) => Process.run(
-    Platform.resolvedExecutable,
-    ['run', cliEntry, ...args],
+  Future<ProcessResult> runCli(
+    List<String> args, {
+    String? response,
+    Map<String, String> environment = const {},
+  }) => Process.run(
+    response == null ? cliBinary : controlledCliBinary,
+    args,
     workingDirectory: tempDir.path,
-    environment: {},
+    environment: {...environment, 'CLI_TEST_RESPONSE': ?response},
     includeParentEnvironment: false,
   );
 
@@ -61,6 +184,10 @@ void main() {
         ['sourcemap', 'bulk-upload', '--help'],
         'Usage: raygun-cli sourcemap bulk-upload',
       ),
+      for (final name in ['symbols', 'deployments', 'proguard', 'dsym'])
+        ([name, '--help'], 'Usage: raygun-cli $name'),
+      for (final subcommand in ['upload', 'list', 'delete'])
+        (['symbols', subcommand, '--help'], 'Usage: raygun-cli symbols'),
     ]) {
       test('exits 0 for $args', () async {
         final result = await runCli(args);
@@ -72,10 +199,940 @@ void main() {
     }
   });
 
-  test('preserves exit 1 for ProGuard command-level validation', () async {
+  test('exits 2 for ProGuard command-level validation', () async {
     final result = await runCli(['proguard']);
 
     expect(result.stdout, contains('Missing "--path"'));
-    expect(result.exitCode, 1);
+    expect(result.exitCode, 2);
+  });
+
+  group('E2E: operation outcomes', () {
+    for (final entry in invocations.entries) {
+      test('${entry.key} exits 0 on success', () async {
+        final result = await runCli(entry.value, response: 'success');
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.stdout, isNot(contains('Error:')));
+        if (entry.key == 'deployments') {
+          expect(
+            result.stdout,
+            contains('Deployment identifier: deployment-123'),
+          );
+        }
+      });
+
+      test('${entry.key} keeps credentials out of verbose output', () async {
+        final result = await runCli([
+          '-v',
+          ...entry.value,
+        ], response: 'success');
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+        expect(output, contains('[VERBOSE] Resolved'));
+        expect(output, isNot(contains('test-token')));
+        expect(output, isNot(contains('test-key')));
+      });
+
+      for (final (response, diagnostic) in [
+        ('401', '401'),
+        if (entry.key == 'proguard') ...[
+          ('proguard-duplicate', 'File 1.2.3 already exists'),
+          ('proguard-extension', 'File must have .txt extension'),
+        ],
+        ('429', '429'),
+        ('500', '500'),
+        ('connection', 'Simulated connection failure'),
+        ('timeout', 'Simulated timeout'),
+        ('unexpected', 'Simulated unexpected failure'),
+      ]) {
+        test('${entry.key} exits 1 for $response', () async {
+          final result = await runCli(entry.value, response: response);
+          expect(
+            result.exitCode,
+            1,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, contains('TEST REQUEST:'));
+          expect(result.stdout, contains(diagnostic));
+          if (entry.key == 'proguard' && response == '401') {
+            expect(result.stdout, contains('Authorization Failed'));
+          }
+          expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(output, isNot(contains('test-token')));
+          expect(output, isNot(contains('test-key')));
+        });
+      }
+    }
+
+    test(
+      'symbols list shows the ID needed to delete a specific file',
+      () async {
+        final result = await runCli(
+          invocations['symbols list']!,
+          response: 'symbols-populated',
+        );
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('app.android-arm64.symbols'));
+        expect(result.stdout, contains('Identifier: symbol-123'));
+        expect(result.stdout, contains('App Version: 1.2.3'));
+      },
+    );
+
+    test('dSYM exits 1 when HTTP 200 reports a failed upload', () async {
+      final result = await runCli(
+        invocations['dsym']!,
+        response: 'dsym-failure',
+      );
+      final output = '${result.stdout}\n${result.stderr}';
+      expect(result.stdout, contains('TEST REQUEST:'));
+      expect(output, contains('No dSYM file found'));
+      expect(result.exitCode, 1, reason: output);
+      expect(output, isNot(contains('Success uploading dSYM')));
+    });
+
+    for (final (name, response) in [
+      ('deployments', 'missing-identifier'),
+      ('deployments', 'malformed-created'),
+      ('proguard', 'proguard-false'),
+      ('proguard', 'proguard-text'),
+      ('proguard', 'proguard-string'),
+      ('proguard', 'login-page'),
+      ('symbols upload', 'malformed'),
+      ('sourcemap', 'malformed'),
+      ('dsym', 'malformed'),
+      for (final name in ['symbols upload', 'sourcemap', 'dsym'])
+        (name, 'invalid-shape'),
+    ]) {
+      test('$name fails without announcing success for $response', () async {
+        final result = await runCli(invocations[name]!, response: response);
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.exitCode, 1, reason: output);
+        expect(
+          output,
+          isNot(contains(RegExp(r'\bsuccess(fully)?\b', caseSensitive: false))),
+        );
+        expect(output, isNot(contains('Deployment identifier: null')));
+      });
+    }
+
+    for (final name in ['bulk sourcemap', 'symbols list', 'deployments']) {
+      test(
+        '$name exits 1 for malformed server JSON, not usage error 2',
+        () async {
+          final result = await runCli(
+            invocations[name]!,
+            response: 'malformed',
+          );
+          expect(
+            result.exitCode,
+            1,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, contains('TEST REQUEST:'));
+          expect(result.stdout, contains('FormatException'));
+          expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+        },
+      );
+
+      test('$name exits 1 for the wrong server JSON shape', () async {
+        final result = await runCli(
+          invocations[name]!,
+          response: 'invalid-shape',
+        );
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+      });
+    }
+
+    for (final (name, response) in [
+      for (final name in [
+        'sourcemap',
+        'bulk sourcemap',
+        'symbols upload',
+        'symbols list',
+        'deployments',
+        'proguard',
+        'dsym',
+      ])
+        (name, 'stream-error'),
+      ('symbols upload', 'stream-error-created'),
+    ]) {
+      test('$name exits 1 for $response while reading the response', () async {
+        final result = await runCli(invocations[name]!, response: response);
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.stdout, contains('Simulated response stream failure'));
+        expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+        expect(result.stdout, isNot(contains('successfully')));
+      });
+    }
+
+    test('transport FormatException exits 1, not parser error 2', () async {
+      final result = await runCli(
+        invocations['symbols list']!,
+        response: 'transport-format',
+      );
+      expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('Simulated transport decoding failure'));
+      expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+    });
+
+    for (final (response, diagnostic) in [
+      ('transport-json-unsupported', 'Infinity'),
+      ('transport-stack-overflow', 'Stack Overflow'),
+    ]) {
+      test('bulk $response exits 1, not local-input error 2', () async {
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: response,
+        );
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.stdout, contains(diagnostic));
+        expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+      });
+    }
+
+    test(
+      'invalid UTF-8 server response exits 1, not local-input error 2',
+      () async {
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'invalid-utf8',
+        );
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('TEST REQUEST:'));
+        expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+      },
+    );
+
+    test('bulk upload exits 1 when the only file has no result', () async {
+      final archive = Archive()
+        ..add(ArchiveFile.string('app.js.map', '{"version":3}'));
+      File(
+        p.join(tempDir.path, 'sources.zip'),
+      ).writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+        '[{"filename":"app.js.map","url":"https://example.com/app.js"}]',
+      );
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'empty-bulk',
+      );
+      expect(result.stdout, contains('TEST REQUEST:'));
+      expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
+    });
+
+    test(
+      'partial bulk upload exits 1 and reports success and failure',
+      () async {
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'partial',
+        );
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('Uploaded: 1; failed: 1'));
+        expect(result.stdout, contains('app.js: Invalid source file'));
+      },
+    );
+
+    test('bulk upload reports both errors for one duplicate URL', () async {
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+        '[{"filename":"app.js.map","url":"https://example.com/app.js"},'
+        '{"filename":"app.js","url":"https://example.com/app.js"}]',
+      );
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'duplicate-url',
+      );
+      expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('Uploaded: 1; failed: 1; errors: 2'));
+      expect(result.stdout, contains('app.js: urlmap contains duplicate url'));
+      expect(result.stdout, contains('app.js: app.js does not have a url'));
+    });
+  });
+
+  group('E2E: HTTP request safety', () {
+    late HttpServer server;
+    late List<String> bodies;
+
+    setUp(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      bodies = [];
+      server.listen((request) async {
+        bodies.add(await utf8.decoder.bind(request).join());
+        request.response.write(request.method == 'GET' ? '[]' : 'true');
+        await request.response.close();
+      });
+    });
+
+    test(
+      'a malformed bearer token stays out of HTTP and diagnostics',
+      () async {
+        final result = await runCli(
+          ['symbols', 'list', '--app-id=test-app'],
+          response: 'success',
+          environment: {
+            'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}',
+            'RAYGUN_TOKEN': 'CANARY\n',
+          },
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(output, isNot(contains('CANARY')));
+        expect(result.exitCode, 2, reason: output);
+        expect(bodies, isEmpty);
+      },
+    );
+
+    for (final (flags, overwrite) in [
+      (<String>[], false),
+      (['--overwrite'], true),
+      (['--no-overwrite'], false),
+      (['--overwrite', '--no-overwrite'], false),
+    ]) {
+      test('ProGuard sends overwrite only when enabled: $flags', () async {
+        final result = await runCli(
+          [...invocations['proguard']!, ...flags],
+          response: 'success',
+          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
+        );
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(bodies.single, contains('name="version"\r\n\r\n1.2.3'));
+        expect(
+          bodies.single.contains('name="overwrite"\r\n\r\ntrue'),
+          overwrite,
+        );
+      });
+    }
+  });
+
+  group('E2E: natural process termination', () {
+    for (final (scenario, expectedCode) in [
+      ('success', 0),
+      ('rejected', 1),
+      ('malformed', 1),
+      ('usage', 2),
+    ]) {
+      test('$scenario exits without waiting for HTTP keep-alive', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        var requests = 0;
+        server.listen((request) async {
+          requests++;
+          await request.drain<void>();
+          request.response.statusCode = scenario == 'rejected' ? 401 : 201;
+          request.response.write(
+            scenario == 'malformed'
+                ? 'not JSON'
+                : '{"identifier":"loopback-deployment","version":"1.2.3",'
+                      '"applicationIdentifier":"test-app"}',
+          );
+          await request.response.close();
+        });
+        final child = await Process.start(
+          controlledCliBinary,
+          invocations['deployments']!
+              .where(
+                (arg) => scenario != 'usage' || !arg.startsWith('--token='),
+              )
+              .toList(),
+          workingDirectory: tempDir.path,
+          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
+          includeParentEnvironment: false,
+        );
+        final output = child.stdout.transform(utf8.decoder).join();
+        final errors = child.stderr.transform(utf8.decoder).join();
+        try {
+          final code = await child.exitCode.timeout(
+            const Duration(seconds: 10),
+          );
+          expect(
+            code,
+            expectedCode,
+            reason: '${await output}\n${await errors}',
+          );
+          expect(requests, scenario == 'usage' ? 0 : 1);
+          if (scenario == 'success') {
+            expect(await output, contains('loopback-deployment'));
+          }
+        } finally {
+          child.kill();
+          await child.exitCode;
+        }
+      });
+    }
+  });
+
+  group('E2E: configuration error boundaries', () {
+    for (final explicit in [false, true]) {
+      test('invalid UTF-8 config exits 2 (explicit=$explicit)', () async {
+        File(p.join(tempDir.path, '.env')).writeAsBytesSync([0xff]);
+        final result = await runCli([
+          if (explicit) '--config-file=.env',
+          ...invocations['symbols list']!,
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('Error:'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final args in [
+      ['--help'],
+      ['--version'],
+      ['sourcemap', 'bulk-upload', '--help'],
+    ]) {
+      test('$args skips invalid UTF-8 config', () async {
+        File(p.join(tempDir.path, '.env')).writeAsBytesSync([0xff]);
+        final result = await runCli([
+          '--config-file=.env',
+          ...args,
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, isNot(contains('Error:')));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final source in ['environment', 'file']) {
+      test(
+        'blank credentials fall through to $source, then rejection exits 1',
+        () async {
+          File(p.join(tempDir.path, '.env')).writeAsStringSync(
+            'RAYGUN_TOKEN=file-token\nRAYGUN_API_KEY=file-key\n',
+          );
+          final result = await runCli(
+            ['deployments', '--version=1.2.3', '--token= \t', '--api-key= \t'],
+            response: '401',
+            environment: {
+              'RAYGUN_TOKEN': source == 'environment' ? 'env-token' : ' \t',
+              'RAYGUN_API_KEY': source == 'environment' ? 'env-key' : ' \t',
+              'CLI_TEST_EXPECT_TOKEN': source == 'file'
+                  ? 'file-token'
+                  : 'env-token',
+              'CLI_TEST_EXPECT_KEY': source == 'file' ? 'file-key' : 'env-key',
+            },
+          );
+          expect(
+            result.exitCode,
+            1,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, contains('TEST REQUEST:'));
+          expect(result.stdout, contains('401'));
+          expect(result.stdout, isNot(contains('Usage: raygun-cli')));
+        },
+      );
+    }
+  });
+
+  group('E2E: validation before requests', () {
+    for (final args in [
+      ['symbols', 'delete', '--id', '--token=CANARY', '--app-id=test'],
+      ['symbols', 'delete', '--id', '--help', '--app-id=test'],
+      [
+        'symbols',
+        'upload',
+        '--app-id=test',
+        '--version=1',
+        '--path',
+        '--token=CANARY',
+      ],
+      ['deployments', '--version', '--token=CANARY', '--api-key=test'],
+      [
+        'deployments',
+        '--scm-type',
+        '--token=CANARY',
+        '--version=1',
+        '--api-key=test',
+      ],
+      [
+        'sourcemap',
+        '--app-id=test',
+        '--uri=https://example.com/a',
+        '-i',
+        '--token=CANARY',
+      ],
+      ['--config-file', '--token=CANARY', 'symbols', 'list', '--app-id=test'],
+    ]) {
+      test(
+        'rejects a missing value without consuming the next option: $args',
+        () async {
+          final result = await runCli(
+            args,
+            response: 'success',
+            environment: {'RAYGUN_TOKEN': 'fallback'},
+          );
+          final output = '${result.stdout}\n${result.stderr}';
+          expect(output, isNot(contains('CANARY')));
+          expect(result.exitCode, 2, reason: output);
+          expect(output, isNot(contains('TEST REQUEST:')));
+        },
+      );
+    }
+
+    test('allows explicit option-like text and separate values', () async {
+      final result = await runCli([
+        'deployments',
+        '--version',
+        '1.2.3',
+        '--token',
+        'test-token',
+        '--api-key=test',
+        '--comment=--help',
+      ], response: 'success');
+      expect(result.exitCode, 0, reason: result.stdout);
+      expect(result.stdout, contains('TEST REQUEST: POST'));
+    });
+
+    for (final option in [
+      '--id=..',
+      '--id=../abc',
+      '--id=abc/def',
+      r'--id=abc\def',
+      '--id=%2e%2e',
+      '--id=abc%2Fdef',
+      '--id=abc?x',
+      '--id=abc#x',
+      '--app-id=../other',
+    ]) {
+      test('rejects unsafe symbols delete target $option', () async {
+        final result = await runCli([
+          ...invocations['symbols delete']!,
+          option,
+        ], response: 'success');
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final (description, args) in [
+      (
+        'separated token',
+        ['symbols', 'list', '--app-id=abc', '--token=', 'CANARY'],
+      ),
+      (
+        'token after --',
+        [...invocations['symbols list']!, '--', '--token=CANARY'],
+      ),
+      (
+        'API key after --',
+        [...invocations['deployments']!, '--', '--api-key=CANARY'],
+      ),
+    ]) {
+      test('rejects $description without echoing the credential', () async {
+        final result = await runCli(args, response: 'success');
+        expect(result.exitCode, 2);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        expect(result.stdout, isNot(contains('CANARY')));
+        expect(result.stderr, isNot(contains('CANARY')));
+      });
+    }
+
+    for (final entry in invocations.entries) {
+      for (final option in entry.value.where((arg) => arg.startsWith('--'))) {
+        if (option.startsWith('--platform=')) continue;
+        final name = option.split('=').first;
+        for (final replacement in [null, '$name=', '$name= \t']) {
+          test(
+            '${entry.key} rejects ${replacement ?? 'missing $name'}',
+            () async {
+              final args = [...entry.value]..remove(option);
+              if (replacement != null) args.add(replacement);
+              final result = await runCli(args, response: 'success');
+              expect(
+                result.exitCode,
+                2,
+                reason: '${result.stdout}\n${result.stderr}',
+              );
+              expect(result.stdout, contains('Error:'));
+              expect(result.stdout, contains(name.substring(2)));
+              expect(result.stdout, isNot(contains('TEST REQUEST:')));
+            },
+          );
+        }
+      }
+
+      test('${entry.key} rejects unexpected positional arguments', () async {
+        final result = await runCli([
+          ...entry.value,
+          'extra',
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('Unexpected positional arguments'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+
+      final fileOption = entry.value.where(
+        (arg) => arg.startsWith('--path=') || arg.startsWith('--input-map='),
+      );
+      if (fileOption.isNotEmpty || entry.key == 'flutter sourcemap') {
+        test('${entry.key} rejects a missing input file', () async {
+          final path = entry.key == 'flutter sourcemap'
+              ? 'build/web/main.dart.js.map'
+              : fileOption.single.split('=').last;
+          File(p.join(tempDir.path, path)).deleteSync();
+          final result = await runCli(entry.value, response: 'success');
+          expect(
+            result.exitCode,
+            2,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, contains('File not found'));
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        });
+      }
+    }
+
+    for (final (filename, args) in [
+      ('app.js.map', invocations['sourcemap']!),
+      ('urlmap.json', invocations['bulk sourcemap']!),
+    ]) {
+      test('rejects a directory in place of $filename', () async {
+        final path = p.join(tempDir.path, filename);
+        File(path).deleteSync();
+        Directory(path).createSync();
+        final result = await runCli(args, response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    test(
+      'rejects a missing symbols subcommand before sending a request',
+      () async {
+        final result = await runCli([
+          'symbols',
+          '--app-id=test-app',
+          '--token=test-token',
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('Specify a symbols subcommand'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      },
+    );
+
+    test('rejects single-file options combined with bulk-upload', () async {
+      final result = await runCli([
+        ...invocations['bulk sourcemap']!,
+        '--platform=flutter',
+      ], response: 'success');
+      expect(result.exitCode, 2, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('cannot be used with bulk-upload'));
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
+    });
+
+    for (final (filename, args) in [
+      ('app.js.map', invocations['sourcemap']!),
+      ('sources.zip', invocations['bulk sourcemap']!),
+      ('urlmap.json', invocations['bulk sourcemap']!),
+      ('.env', invocations['symbols list']!),
+      (
+        'explicit.env',
+        ['--config-file=explicit.env', ...invocations['symbols list']!],
+      ),
+    ]) {
+      test('rejects unreadable $filename with exit 2', () async {
+        final file = File(p.join(tempDir.path, filename));
+        if (!file.existsSync()) file.writeAsStringSync('RAYGUN_APP_ID=test');
+        final permissions = await Process.run('chmod', ['000', file.path]);
+        expect(permissions.exitCode, 0, reason: '${permissions.stderr}');
+        try {
+          try {
+            file.openSync().closeSync();
+            markTestSkipped('This user can read files without read permission');
+            return;
+          } on FileSystemException {
+            // The CLI must classify the same access failure as invalid input.
+          }
+          final result = await runCli(args, response: 'success');
+          expect(
+            result.exitCode,
+            2,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, contains('Cannot read input file'));
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        } finally {
+          final restored = await Process.run('chmod', ['600', file.path]);
+          expect(restored.exitCode, 0, reason: '${restored.stderr}');
+        }
+      }, skip: Platform.isWindows ? 'Requires POSIX file permissions' : false);
+    }
+
+    test('invalid UTF-8 URL map exits 2 without sending a request', () async {
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsBytesSync([0xff]);
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 2, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('Error:'));
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
+    });
+
+    for (final (name, value, diagnostic) in [
+      ('non-finite number', '1e400', 'cannot be encoded as JSON'),
+      (
+        'excessive nesting',
+        '${'[' * 20000}0${']' * 20000}',
+        'nesting is too deep',
+      ),
+    ]) {
+      test('URL map with $name exits 2 before sending a request', () async {
+        File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+          '[{"filename":"app.js.map","url":"https://example.com/app.js.map",'
+          '"extra":$value},'
+          '{"filename":"app.js","url":"https://example.com/app.js"}]',
+        );
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'success',
+        );
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains(diagnostic));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    test('serializable extra URL-map fields remain accepted', () async {
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+        '[{"filename":"app.js.map","url":"https://example.com/app.js.map",'
+        '"extra":{"finite":1e308,"nested":[[0]]}},'
+        '{"filename":"app.js","url":"https://example.com/app.js"}]',
+      );
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('TEST REQUEST:'));
+      expect(result.stdout, contains('Uploaded: 2; failed: 0'));
+    });
+
+    test('rejects truncated ZIP64 metadata with exit 2', () async {
+      File(p.join(tempDir.path, 'sources.zip')).writeAsBytesSync(
+        base64Decode(
+          'UEsDBBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAYS5qc1BLAQIUABQAAAAAAAAA'
+          'AAAAAAAAAAAAAP////8EAAQAAAAAAAAAAAAAAAAAAABhLmpzAQAIAFBLBQYAAAAA'
+          'AQABADYAAAAiAAAAAAA=',
+        ),
+      );
+      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+        jsonEncode([
+          {'filename': 'a.js', 'url': 'https://example.com/a.js'},
+        ]),
+      );
+      final result = await runCli(
+        invocations['bulk sourcemap']!,
+        response: 'success',
+      );
+      expect(result.exitCode, 2, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('ZIP'));
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
+    });
+
+    for (final (filename, content, diagnostic) in [
+      ('sources.zip', 'not a zip', 'ZIP is invalid'),
+      ('urlmap.json', 'not JSON', 'Invalid bulk upload input'),
+      ('urlmap.json', '[]', 'nonempty JSON array'),
+    ]) {
+      test('rejects malformed $filename ($content) with exit 2', () async {
+        File(p.join(tempDir.path, filename)).writeAsStringSync(content);
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'success',
+        );
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains(diagnostic));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final uri in [
+      'https://bad host/app.js',
+      'https://example.com:99999/app.js',
+      'https://example.com/%zz',
+      'app:///app.js',
+    ]) {
+      test('bulk rejects invalid HTTP(S) URL $uri before upload', () async {
+        File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+          jsonEncode([
+            {'filename': 'app.js.map', 'url': 'https://example.com/app.js.map'},
+            {'filename': 'app.js', 'url': uri},
+          ]),
+        );
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'success',
+        );
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final uri in [
+      'https://',
+      'ftp://example.com/app.js',
+      'file:relative.js',
+      'app:relative.js',
+      'https:///app.js',
+      'https://example.com:99999/app.js',
+      'https://example.com/%zz',
+      'https://bad host/app.js',
+    ]) {
+      test(
+        'rejects invalid public URL $uri before sending a request',
+        () async {
+          final result = await runCli(
+            invocations['sourcemap']!
+                .map((arg) => arg.startsWith('--uri=') ? '--uri=$uri' : arg)
+                .toList(),
+            response: 'success',
+          );
+          expect(
+            result.exitCode,
+            2,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, contains('full HTTP(S) URL'));
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        },
+      );
+    }
+
+    test(
+      'Flutter rejects a hostless base URI before sending a request',
+      () async {
+        final result = await runCli([
+          'sourcemap',
+          '--platform=flutter',
+          '--app-id=test-app',
+          '--token=test-token',
+          '--base-uri=https://',
+        ], response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      },
+    );
+
+    test('Flutter accepts an explicit HTTP URI and custom input map', () async {
+      File(p.join(tempDir.path, 'build/web/main.dart.js.map')).deleteSync();
+      final result = await runCli([
+        'sourcemap',
+        '--platform=flutter',
+        '--app-id=test-app',
+        '--token=test-token',
+        '--uri=http://example.com/custom.js',
+        '--input-map=app.js.map',
+      ], response: 'success');
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      expect(result.stdout, contains('TEST REQUEST:'));
+    });
+
+    for (final name in ['sourcemap', 'flutter sourcemap']) {
+      test('$name rejects a relative public URL with exit 2', () async {
+        final args = invocations[name]!
+            .map(
+              (arg) => arg.startsWith('--uri=') || arg.startsWith('--base-uri=')
+                  ? '${arg.split('=').first}=/relative/'
+                  : arg,
+            )
+            .toList();
+        final result = await runCli(args, response: 'success');
+        expect(
+          result.exitCode,
+          2,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('full HTTP(S) URL'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    for (final name in ['symbols', 'deployments', 'proguard', 'dsym']) {
+      test('$name help skips a missing explicit config file', () async {
+        final result = await runCli([
+          '--config-file=missing.env',
+          name,
+          '--help',
+        ]);
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('Usage: raygun-cli $name'));
+        expect(result.stdout, isNot(contains('Error:')));
+      });
+    }
   });
 }

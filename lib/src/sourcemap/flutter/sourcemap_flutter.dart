@@ -1,6 +1,5 @@
-import 'dart:io';
-
 import 'package:raygun_cli/src/config_props.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/sourcemap/sourcemap_base.dart';
 
 /// Uploads a Flutter web sourcemap file to Raygun.
@@ -14,17 +13,22 @@ class SourcemapFlutter extends SourcemapBase {
   @override
   Future<bool> upload() async {
     if (command.option('uri') == null && command.option('base-uri') == null) {
-      print('Provide either "uri" or "base-uri"');
-      exit(2);
+      throw const UsageException('Provide either "uri" or "base-uri"');
     }
-    final uri =
-        command.option('uri') ?? '${command.option('base-uri')}main.dart.js';
-    final path = command.option('input-map') ?? 'build/web/main.dart.js.map';
+    final explicit = command.wasParsed('uri');
+    var uri = requireOption(command, explicit ? 'uri' : 'base-uri');
+    final base = requireSourcemapUri(uri);
+    if (!explicit) {
+      final directory = base.path.endsWith('/') ? base.path : '${base.path}/';
+      uri = base.replace(path: '${directory}main.dart.js').toString();
+    }
+    final path = command.wasParsed('input-map')
+        ? requireOption(command, 'input-map')
+        : 'build/web/main.dart.js.map';
     final appId = ConfigProp.appId.load(command, verbose: verbose);
     final token = ConfigProp.token.load(command, verbose: verbose);
     if (verbose) {
       print('app-id: $appId');
-      print('token: $token');
       print('input-map: $path');
       print('uri: $uri');
     }
