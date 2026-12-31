@@ -17,7 +17,6 @@ class Dsym {
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 
     if (verbose) {
-      print('app-id: $appId');
       print('path: $path');
     }
 

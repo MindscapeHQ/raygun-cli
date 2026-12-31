@@ -30,15 +30,14 @@ class DsymApi {
       if (response.statusCode == 200 &&
           decodeResponseObject(responseBody)['Status'] == 'Success') {
         print('Success uploading dSYM file: ${response.statusCode}');
-        print('Result: $responseBody');
         return true;
       }
 
       print('Error uploading dSYM file: ${response.statusCode}');
-      print('Response: $responseBody');
+      print('Response: ${safeDiagnostic(responseBody, token)}');
       return false;
     } catch (e) {
-      print('Exception while uploading dSYM file: ${requestErrorMessage(e)}');
+      print('Exception while uploading dSYM file: ${safeDiagnostic(e, token)}');
       return false;
     }
   }

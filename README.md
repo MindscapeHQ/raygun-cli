@@ -108,6 +108,8 @@ The unreleased exit-code contract applies to every command:
 
 A missing token or a bearer token containing a newline returns `2`. If Raygun
 rejects the supplied token, the CLI returns `1`.
+The CLI rejects HTTP redirects with exit code `1` instead of forwarding
+credentials or treating a different endpoint's response as confirmation.
 
 The CLI validates `sourcemap bulk-upload` archives locally. Invalid input causes
 the CLI to exit with `2` before sending a request. Raygun validates the contents
@@ -344,7 +346,6 @@ Success:
 
 Uploading: <somewhere>/app.dSYM.zip
 Success uploading dSYM file: 200
-Result: {"Status":"Success","Message":"dSYM files uploaded"}
 
 Invalid dSYM file:
 

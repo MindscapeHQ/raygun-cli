@@ -55,11 +55,11 @@ class ProguardApi {
       }
 
       print('Error uploading Proguard/R8 mapping file: ${response.statusCode}');
-      print('Response: $responseBody');
+      print('Response: ${safeDiagnostic(responseBody, token)}');
       return false;
     } catch (e) {
       print(
-        'Exception while uploading Proguard/R8 mapping file: ${requestErrorMessage(e)}',
+        'Exception while uploading Proguard/R8 mapping file: ${safeDiagnostic(e, token)}',
       );
       return false;
     }

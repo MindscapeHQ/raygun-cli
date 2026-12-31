@@ -19,7 +19,6 @@ class Proguard {
     final appId = ConfigProp.appId.load(command, verbose: verbose);
 
     if (verbose) {
-      print('app-id: $appId');
       print('path: $path');
       print('version: $version');
       print('overwrite: $overwrite');

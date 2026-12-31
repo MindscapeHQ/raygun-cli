@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Reject HTTP redirects on authenticated requests. Omit parser source excerpts,
+  reflected credentials and verbose application IDs from diagnostics.
+- Clarify which credential flags can use configuration defaults and which
+  sourcemap platforms are available.
 - BREAKING (next major release): `proguard` and `dsym` now use Raygun API v3.
   Remove `--external-access-token` and supply a personal access token with
   `cr.symbols:write` via `RAYGUN_TOKEN` or `--token`. The CLI rejects the old

@@ -30,10 +30,9 @@ class ProguardCommand extends RaygunCommand {
         negatable: false,
         help: 'Print proguard usage information',
       )
-      ..addOption('app-id', mandatory: true, help: 'Raygun application ID')
+      ..addOption('app-id', help: 'Raygun application ID (RAYGUN_APP_ID)')
       ..addOption(
         'token',
-        mandatory: true,
         help:
             'Raygun personal access token with cr.symbols:write (RAYGUN_TOKEN)',
       )

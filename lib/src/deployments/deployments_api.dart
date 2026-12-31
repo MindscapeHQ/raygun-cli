@@ -56,15 +56,19 @@ class DeploymentsApi {
           }
         }
         print('Success creating deployment: ${response.statusCode}');
-        print('Deployment identifier: ${deployment['identifier']}');
+        print(
+          'Deployment identifier: ${safeDiagnostic(deployment['identifier'], token, apiKey: apiKey)}',
+        );
         return true;
       }
 
       print('Error creating deployment: ${response.statusCode}');
-      print('Response: $responseBody');
+      print('Response: ${safeDiagnostic(responseBody, token, apiKey: apiKey)}');
       return false;
     } catch (e) {
-      print('Exception while creating deployment: ${requestErrorMessage(e)}');
+      print(
+        'Exception while creating deployment: ${safeDiagnostic(e, token, apiKey: apiKey)}',
+      );
       return false;
     }
   }
