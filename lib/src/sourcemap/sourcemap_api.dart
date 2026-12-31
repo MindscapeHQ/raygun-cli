@@ -54,8 +54,8 @@ class SourcemapApi {
 
     try {
       print('Uploading ${filenames.length} files from: $path');
-      final response = await httpClient.send(request);
-      final body = await response.stream.bytesToString();
+      final response = await sendRaygunRequest(httpClient, request);
+      final body = await readResponseBody(response);
       if (response.statusCode != 200) {
         print('Error uploading files. Response code: ${response.statusCode}');
         print('Response: ${safeDiagnostic(body, token)}');
@@ -136,12 +136,13 @@ class SourcemapApi {
           );
         }
         final name = header.file!.filename.replaceAll('\\', '/');
+        final creator = header.versionMadeBy >> 8;
+        final hasUnixMode = creator == 3 || creator == 19; // Unix or macOS.
         final mode = header.externalFileAttributes >> 16;
         final isDirectory =
             name.endsWith('/') ||
-            (header.versionMadeBy >> 8 == 0 &&
-                header.externalFileAttributes & 0x10 != 0) ||
-            (header.versionMadeBy >> 8 == 3 && mode & 0xf000 == 0x4000);
+            (creator == 0 && header.externalFileAttributes & 0x10 != 0) ||
+            (hasUnixMode && mode & 0xf000 == 0x4000);
         if (header.uncompressedSize < 0 || header.uncompressedSize > 65000000) {
           throw FormatException('ZIP entry exceeds 65 MB: $name');
         }
@@ -150,7 +151,7 @@ class SourcemapApi {
           throw const FormatException('ZIP exceeds 128 MB uncompressed');
         }
         if (header.generalPurposeBitFlag & 1 != 0 ||
-            (header.versionMadeBy >> 8 == 3 && mode & 0xf000 == 0xa000)) {
+            (hasUnixMode && mode & 0xf000 == 0xa000)) {
           throw FormatException(
             'Encrypted entries and symbolic links are not supported: $name',
           );
@@ -256,8 +257,8 @@ class SourcemapApi {
     ).addBearerToken(token).addField('uri', uri).addFile('file', path).build();
 
     try {
-      final response = await httpClient.send(request);
-      final responseBody = await response.stream.bytesToString();
+      final response = await sendRaygunRequest(httpClient, request);
+      final responseBody = await readResponseBody(response);
 
       if (response.statusCode == 200) {
         requireResponseFields(jsonDecode(responseBody), const ['fileName']);

@@ -1,8 +1,42 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart';
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/command_input.dart';
+
+const _httpTimeout = Duration(
+  seconds: int.fromEnvironment('raygun.httpTimeoutSeconds', defaultValue: 60),
+);
+const _uploadTimeout = Duration(
+  seconds: int.fromEnvironment('raygun.httpTimeoutSeconds', defaultValue: 900),
+);
+
+/// Bounds the connection, upload and wait for headers. The CLI closes the
+/// transport in its finally block, including when a request times out.
+Future<StreamedResponse> sendRaygunRequest(Client client, BaseRequest request) {
+  final uploading = request is MultipartRequest && request.files.isNotEmpty;
+  return client
+      .send(request)
+      .timeout(
+        uploading ? _uploadTimeout : _httpTimeout,
+        onTimeout: () =>
+            throw TimeoutException('Request timed out waiting for Raygun'),
+      );
+}
+
+/// Allows a slow response to keep streaming as long as data keeps arriving.
+Future<String> readResponseBody(StreamedResponse response) => response.stream
+    .timeout(
+      _httpTimeout,
+      onTimeout: (sink) {
+        sink.addError(
+          TimeoutException('Request timed out reading the response'),
+        );
+      },
+    )
+    .transform(utf8.decoder)
+    .join();
 
 /// Omits request URLs, parser source excerpts and reflected credentials.
 String safeDiagnostic(Object value, String token, {String? apiKey}) {

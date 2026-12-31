@@ -47,10 +47,11 @@ class SourcemapCommand extends RaygunCommand {
       )
       ..addOption(
         'base-uri',
-        help: 'Base application URI (e.g. https://localhost:3000/)',
+        help:
+            'Flutter only: directory containing main.dart.js instead of --uri',
       )
       ..addOption('input-map', abbr: 'i', help: 'Single sourcemap file')
-      ..addOption('src', abbr: 's', help: 'Source files')
+      ..addOption('src', abbr: 's', hide: true)
       ..addCommand(
         'bulk-upload',
         ArgParser()
@@ -104,21 +105,36 @@ class SourcemapCommand extends RaygunCommand {
       );
     }
 
-    switch (command.option('platform')) {
+    final platform = command.option('platform');
+    if (platform == 'node') {
+      return SourcemapNode(
+        command: command,
+        verbose: verbose,
+        api: api,
+      ).upload();
+    }
+    if (command.wasParsed('src')) {
+      throw const UsageException(
+        'Use bulk-upload to include source files instead of --src',
+      );
+    }
+    switch (platform) {
       case null:
+        if (command.wasParsed('base-uri')) {
+          throw const UsageException('--base-uri requires --platform=flutter');
+        }
         return SourcemapSingleFile(
           command: command,
           verbose: verbose,
           api: api,
         ).upload();
       case 'flutter':
+        if (command.wasParsed('uri') && command.wasParsed('base-uri')) {
+          throw const UsageException(
+            'Choose either --uri or --base-uri, not both',
+          );
+        }
         return SourcemapFlutter(
-          command: command,
-          verbose: verbose,
-          api: api,
-        ).upload();
-      case 'node':
-        return SourcemapNode(
           command: command,
           verbose: verbose,
           api: api,

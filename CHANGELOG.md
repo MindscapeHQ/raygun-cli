@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Reject incompatible `symbols` and `sourcemap` options, named pipes as input
+  files, and symbolic links in bulk sourcemap ZIPs created on macOS.
+- Follow symlinks before resolving `..` in Unix config paths. Fall back to
+  `USERPROFILE` when `HOME` is blank.
+- Stop waiting for stalled HTTP requests and responses. The CLI exits with
+  `1` and doesn't retry writes automatically.
 - Reject ambiguous request targets and misplaced global `--version` flags
   before sending requests. Require complete bulk results and valid fields in
   sourcemap and Flutter symbol responses before reporting success.
