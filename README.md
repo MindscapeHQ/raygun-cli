@@ -103,13 +103,16 @@ The unreleased exit-code contract applies to every command:
 | Code | Meaning | Examples |
 | --- | --- | --- |
 | `0` | Success or informational output | Completed upload, help, version |
-| `1` | Operation failure or unexpected error | Rejected request, network failure, partial bulk upload, malformed server response |
-| `2` | Invalid input or configuration | Missing credentials, unknown option, missing or unreadable input file, invalid ZIP or URL-map JSON |
+| `1` | Operation failure or unexpected error | Rejected dSYM archive, network failure, partial bulk upload, malformed server response |
+| `2` | Invalid input or configuration | Missing credentials, unknown option, missing or unreadable file, invalid bulk sourcemap ZIP or URL-map JSON |
 
 A missing token or a bearer token containing a newline returns `2`. If Raygun
 rejects the supplied token, the CLI returns `1`.
-Invalid bulk-upload inputs return `2` before a request is sent. A valid request
-with some files rejected by Raygun returns `1`, even if others uploaded successfully.
+
+The CLI validates `sourcemap bulk-upload` archives locally. Invalid input causes
+the CLI to exit with `2` before sending a request. Raygun validates the contents
+of dSYM archives, so `dsym` exits with `1` if Raygun rejects a readable ZIP,
+even on HTTP 200.
 
 If a value looks like an option, use `=` to pass it explicitly. For example,
 `--comment=--help` sets a deployment comment. `--comment --help` reports a
@@ -127,11 +130,9 @@ entry point alone maps these outcomes to process exit codes.
 
 #### Configuration parameters
 
-All `raygun-cli` commands share the same configuration parameters.
-
-- App ID: The Application ID in Raygun.com.
-- Token: An access token from https://app.raygun.com/user/tokens.
-- API key: The API key of your application in Raygun.com
+All commands require a [personal access token](https://app.raygun.com/user/tokens).
+Use the application ID for `sourcemap`, `symbols`, `proguard` and `dsym`.
+For `deployments`, use the application API key instead of the ID.
 
 You can provide these parameters via three sources, listed below in order of
 priority (highest first):
@@ -177,8 +178,8 @@ RAYGUN_TOKEN=your-personal-access-token
 RAYGUN_API_KEY=your-application-api-key
 ```
 
-A sample is provided at [`example/.env.example`](example/.env.example).
-
+See the [sample `.env` file](example/.env.example) for the token scopes each
+command needs. Grant only the scopes you use.
 
 #### Sourcemap Uploader
 
@@ -412,40 +413,24 @@ Provide the identifier (`id`) of the symbols file (e.g. `--id=2c7a3u3`). You can
 raygun-cli symbols delete --id=<id> --app-id=APP_ID --token=TOKEN
 ```
 
-#### Deployment Tracking
+#### Deployment tracking
 
-Send deployment tracking notifications to [raygun.com](https://raygun.com).
+To [record a deployment](https://raygun.com/documentation/product-guides/deployment-tracking/overview/),
+set `RAYGUN_API_KEY` to your application's API key and `RAYGUN_TOKEN` to a
+personal access token with the `deployments:write` scope. Use CI secrets or a
+local `.env` file to keep credentials out of the command line.
 
-Documentation: https://raygun.com/documentation/product-guides/deployment-tracking/overview/
-
-Minimal required arguments are:
-
+```sh
+raygun-cli deployments --version=1.2.3
 ```
-raygun-cli depoyments --token=TOKEN --version=<app version> --api-key=API_KEY
-```
 
-Example outputs:
+On success, the CLI prints the deployment identifier and exits with `0`.
 
-```
-Success:
-
-Success creating deployment: 201
-Deployment identifier: 2cewu0m
-Deployment created successfully
-
-Missing Access Token:
-
-Error creating deployment: 401
-Response: {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.2","title":"Unauthorized","status":401,"traceId":"00-b9f01ba3ff4a938501c760e6924acc81-53e9411804aa9f2f-00"}
-Failed to create deployment
-
-Access Token misses access to application:
-
-Error creating deployment: 404
-Response: {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Not Found","status":404,"traceId":"00-5c3a2423f922d787e20d01456b6c1836-b88c29232af94db8-00"}
-Failed to create deployment
-
-```
+| Result | Exit code | What to check |
+| --- | --- | --- |
+| `Error: Missing "token"` or `Error: Missing "api-key"` | `2` | Supply the missing credential. The CLI hasn't sent a request. |
+| HTTP 401 | `1` | Raygun rejected the supplied token. Check that it's valid. |
+| HTTP 404 | `1` | Check the application API key and your access to the application. |
 
 ## Development
 

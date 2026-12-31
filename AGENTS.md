@@ -142,7 +142,8 @@ void main() {
       final command = MyCommand(api: mockApi);
 
       // 4. Execute and verify
-      final result = await command.run(...);
+      final args = command.buildParser().parse([]);
+      final result = await command.execute(args, false);
       expect(result, true);
     });
   });
