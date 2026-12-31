@@ -14,6 +14,13 @@ class UsageException implements Exception {
 
 final _optionPrefix = RegExp(r'^-(?:-|[a-zA-Z])');
 
+/// Identifiers become part of the URL and can appear in proxy logs.
+void rejectTokenInIdentifier(String value, String? token) {
+  if (token != null && token.trim().isNotEmpty && value.contains(token)) {
+    throw const UsageException('A URL identifier contains a Raygun token');
+  }
+}
+
 /// Rejects values consumed from the next option, before using or logging them.
 /// Use `--name=value` for literal values that look like options.
 void validateOptionValues(ArgResults args) {

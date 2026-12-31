@@ -18,7 +18,7 @@ class SymbolsApi {
     required String path,
     required String version,
   }) async {
-    requirePathSegment('app-id', appId);
+    requirePathSegment('app-id', appId, token);
     final request =
         RaygunMultipartRequestBuilder(
               'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
@@ -45,7 +45,7 @@ class SymbolsApi {
       }
 
       print('Error uploading symbols file: ${response.statusCode}');
-      print('Response body: ${safeDiagnostic(responseBody, token)}');
+      printResponseError(responseBody, token);
       return false;
     } catch (e) {
       print(
@@ -60,7 +60,7 @@ class SymbolsApi {
     required String appId,
     required String token,
   }) async {
-    requirePathSegment('app-id', appId);
+    requirePathSegment('app-id', appId, token);
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
       'GET',
@@ -100,8 +100,8 @@ class SymbolsApi {
     required String token,
     required String id,
   }) async {
-    requirePathSegment('app-id', appId);
-    requirePathSegment('id', id);
+    requirePathSegment('app-id', appId, token);
+    requirePathSegment('id', id, token);
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols/$id',
       'DELETE',

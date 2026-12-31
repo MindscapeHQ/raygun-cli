@@ -10,7 +10,8 @@
   before sending requests. Require complete bulk results and valid fields in
   sourcemap and Flutter symbol responses before reporting success.
 - Reject HTTP redirects on authenticated requests. Omit parser source excerpts,
-  reflected credentials and verbose application IDs from diagnostics.
+  raw HTTP error bodies and verbose application IDs from diagnostics. Reject
+  request identifiers that contain the bearer token, including `.env` expansions.
 - Clarify which credential flags can use configuration defaults and which
   sourcemap platforms are available.
 - BREAKING (next major release): `proguard` and `dsym` now use Raygun API v3.
@@ -30,7 +31,8 @@
   bearer tokens without printing credentials. Use `--name=value` for values
   that look like options.
 - Reject application and symbol IDs that can change the target of `symbols delete`.
-- Honor `proguard --no-overwrite` and reject unconfirmed uploads on HTTP 200.
+- Honor `proguard --no-overwrite` and reject values attached to the flag.
+  Require a string `Message` as well as `Status: Success` for dSYM uploads.
 - Count each failed file once in bulk sourcemap uploads, even when Raygun
   reports multiple errors for that file. The CLI still prints every error.
 - Check upload and deployment responses before reporting success, including

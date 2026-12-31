@@ -20,7 +20,7 @@ class DeploymentsApi {
     String? scmIdentifier,
     String? scmType,
   }) async {
-    requirePathSegment('api-key', apiKey);
+    requirePathSegment('api-key', apiKey, token);
     final url =
         'https://api.raygun.com/v3/applications/api-key/$apiKey/deployments';
 
@@ -57,7 +57,7 @@ class DeploymentsApi {
       }
 
       print('Error creating deployment: ${response.statusCode}');
-      print('Response: ${safeDiagnostic(responseBody, token, apiKey: apiKey)}');
+      printResponseError(responseBody, token, apiKey: apiKey);
       return false;
     } catch (e) {
       print(

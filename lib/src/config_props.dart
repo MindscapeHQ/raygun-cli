@@ -78,6 +78,11 @@ class ConfigProp {
 
     final fileValue = ConfigFile.instance[envKey];
     if (_isPresent(fileValue)) {
+      // Interpolation can use a token that a higher-priority source overrides.
+      if (this != token) {
+        rejectTokenInIdentifier(fileValue!, Environment.instance.raygunToken);
+        rejectTokenInIdentifier(fileValue, ConfigFile.instance[token.envKey]);
+      }
       if (verbose) {
         final path = ConfigFile.instance.path;
         final suffix = path != null ? ' ($path)' : '';
