@@ -23,7 +23,7 @@ class SourcemapApi {
     required String path,
     required String urlMapPath,
   }) async {
-    rejectTokenInIdentifier(appId, token);
+    requirePathSegment('app-id', appId, token);
     final Set<String> filenames;
     final http.MultipartRequest request;
     try {
@@ -68,11 +68,17 @@ class SourcemapApi {
       }
       final uploaded = result['sourceMaps'] as List;
       final failures = result['failures'] as List;
-      if (uploaded.isEmpty && failures.isEmpty) {
-        throw const FormatException('Bulk upload returned no file results');
+      for (final entry in uploaded) {
+        requireResponseFields(entry, const ['fileName']);
+        final name = entry['fileName'] as String;
+        if (!filenames.remove(p.posix.basename(name.replaceAll('\\', '/')))) {
+          throw const FormatException(
+            'Unexpected or duplicate bulk upload result',
+          );
+        }
       }
-      if (uploaded.any((entry) => entry is! Map<String, dynamic>)) {
-        throw const FormatException('Invalid bulk upload response');
+      if (failures.isEmpty && filenames.isNotEmpty) {
+        throw const FormatException('Incomplete bulk upload response');
       }
       final failedFiles = <String>{};
       var hasUnnamedErrors = false;
@@ -241,7 +247,7 @@ class SourcemapApi {
     required String path,
     required String uri,
   }) async {
-    rejectTokenInIdentifier(appId, token);
+    requirePathSegment('app-id', appId, token);
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(
@@ -254,7 +260,7 @@ class SourcemapApi {
       final responseBody = await response.stream.bytesToString();
 
       if (response.statusCode == 200) {
-        decodeResponseObject(responseBody);
+        requireResponseFields(jsonDecode(responseBody), const ['fileName']);
         print('File uploaded successfully!');
         return true;
       }

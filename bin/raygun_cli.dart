@@ -81,13 +81,15 @@ Future<void> main(List<String> arguments) async {
     printUsage(argParser);
     return;
   }
-  if (results.flag('version')) {
-    print('raygun-cli version: $version');
-    return;
-  }
-
   try {
     final command = results.command;
+    if (results.flag('version')) {
+      if (command != null || results.rest.isNotEmpty) {
+        throw const UsageException('Use the global --version flag on its own.');
+      }
+      print('raygun-cli version: $version');
+      return;
+    }
     if (command == null) {
       throw const UsageException('Unknown or missing command.');
     }

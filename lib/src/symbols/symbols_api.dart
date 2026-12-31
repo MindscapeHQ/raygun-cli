@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class SymbolsApi {
@@ -19,7 +18,7 @@ class SymbolsApi {
     required String path,
     required String version,
   }) async {
-    rejectTokenInIdentifier(appId, token);
+    requirePathSegment('app-id', appId, token);
     final request =
         RaygunMultipartRequestBuilder(
               'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
@@ -36,7 +35,10 @@ class SymbolsApi {
       if (response.statusCode == 200 || response.statusCode == 201) {
         // Legacy 201 responses can omit the body. The v3 200 response is JSON.
         if (response.statusCode == 200 || responseBody.isNotEmpty) {
-          decodeResponseObject(responseBody);
+          requireResponseFields(jsonDecode(responseBody), const [
+            'name',
+            'version',
+          ]);
         }
         print('Symbols file uploaded successfully: ${response.statusCode}');
         return true;
@@ -58,7 +60,7 @@ class SymbolsApi {
     required String appId,
     required String token,
   }) async {
-    rejectTokenInIdentifier(appId, token);
+    requirePathSegment('app-id', appId, token);
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols',
       'GET',
@@ -69,6 +71,9 @@ class SymbolsApi {
       if (response.statusCode == 200) {
         final string = await response.stream.bytesToString();
         final listItems = jsonDecode(string) as List<dynamic>;
+        for (final item in listItems) {
+          requireResponseFields(item, const ['name', 'identifier', 'version']);
+        }
         print('');
         print('List of symbols:');
         print('');
@@ -95,16 +100,8 @@ class SymbolsApi {
     required String token,
     required String id,
   }) async {
-    // Both identifiers must stay single, unescaped path segments.
-    for (final (name, value) in [('app-id', appId), ('id', id)]) {
-      rejectTokenInIdentifier(value, token);
-      if (value.isEmpty ||
-          value == '.' ||
-          value == '..' ||
-          value.contains(RegExp(r'[^a-zA-Z0-9._~-]'))) {
-        throw UsageException('Invalid "--$name" for symbols delete');
-      }
-    }
+    requirePathSegment('app-id', appId, token);
+    requirePathSegment('id', id, token);
     final request = RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/flutter-symbols/$id',
       'DELETE',

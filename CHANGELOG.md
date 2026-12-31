@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Reject ambiguous request targets and misplaced global `--version` flags
+  before sending requests. Require complete bulk results and valid fields in
+  sourcemap and Flutter symbol responses before reporting success.
 - Reject HTTP redirects on authenticated requests. Omit parser source excerpts,
   raw HTTP error bodies and verbose application IDs from diagnostics. Reject
   request identifiers that contain the bearer token, including `.env` expansions.

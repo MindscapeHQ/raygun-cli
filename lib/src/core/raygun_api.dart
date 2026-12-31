@@ -39,6 +39,33 @@ String _bearerHeader(String token) {
   return 'Bearer $token';
 }
 
+/// Rejects identifiers that would expose a token or change the URL target.
+void requirePathSegment(String option, String value, String token) {
+  rejectTokenInIdentifier(value, token);
+  final invalid = option == 'api-key'
+      ? RegExp(r'[^a-zA-Z0-9._~+=-]')
+      : RegExp(r'[^a-zA-Z0-9._~-]');
+  if (value.isEmpty ||
+      value == '.' ||
+      value == '..' ||
+      invalid.hasMatch(value)) {
+    throw UsageException('Invalid "--$option"');
+  }
+}
+
+/// Checks the nonempty text fields required to confirm a Raygun result.
+void requireResponseFields(Object? result, List<String> fields) {
+  if (result is! Map<String, dynamic>) {
+    throw const FormatException('Expected a JSON object from Raygun');
+  }
+  for (final field in fields) {
+    final value = result[field];
+    if (value is! String || value.trim().isEmpty) {
+      throw FormatException('Missing or invalid $field in Raygun response');
+    }
+  }
+}
+
 /// Decodes a Raygun response that must be a JSON object.
 Map<String, dynamic> decodeResponseObject(String body) {
   final result = jsonDecode(body);
@@ -62,13 +89,7 @@ class RaygunMultipartRequestBuilder {
     required String token,
     required String type,
   }) {
-    rejectTokenInIdentifier(appId, token);
-    if (appId.isEmpty ||
-        appId == '.' ||
-        appId == '..' ||
-        appId.contains(RegExp(r'[^a-zA-Z0-9._~-]'))) {
-      throw const UsageException('Invalid "--app-id" for symbol upload');
-    }
+    requirePathSegment('app-id', appId, token);
     return RaygunMultipartRequestBuilder(
       'https://api.raygun.com/v3/applications/$appId/symbols/$type',
       'POST',
