@@ -151,10 +151,29 @@ void main() {
   );
 
   group('E2E: argument errors', () {
+    for (final option in [
+      'token',
+      'api-key',
+      'external-access-token',
+      'typo',
+    ]) {
+      test('never echoes a value joined to --$option', () async {
+        final result = await runCli([
+          'deployments',
+          '--${option}Private_123-xyz',
+        ]);
+        expect(result.exitCode, 2);
+        expect(
+          '${result.stdout}${result.stderr}',
+          isNot(contains('Private_123')),
+        );
+      });
+    }
+
     for (final (args, diagnostic) in [
       (['not-a-command'], 'Unknown or missing command.'),
-      (['--not-an-option'], 'not-an-option'),
-      (['sourcemap', 'bulk-upload', '--urlmap=x'], 'urlmap'),
+      (['--not-an-option'], 'unknown option'),
+      (['sourcemap', 'bulk-upload', '--urlmap=x'], 'unknown option'),
       (['--config-file'], 'config-file'),
       (
         [
@@ -204,6 +223,73 @@ void main() {
   });
 
   group('E2E: authenticated request safety', () {
+    for (final (name, flag, key) in [
+      ('symbols delete', 'id', null),
+      ('dsym', 'app-id', 'RAYGUN_APP_ID'),
+      ('deployments', 'api-key', 'RAYGUN_API_KEY'),
+    ]) {
+      for (final source in ['environment', 'file', 'argument']) {
+        test('$name rejects a shadowed $source token in --$flag', () async {
+          if (source == 'file') {
+            File(
+              p.join(tempDir.path, '.env'),
+            ).writeAsStringSync('RAYGUN_TOKEN=old-marker\n');
+          }
+          final result = await runCli(
+            [
+              '-v',
+              invocations[name]!.first,
+              if (source == 'argument') '--token',
+              if (source == 'argument') 'old-marker',
+              ...invocations[name]!.skip(1),
+              '--$flag=prefix-old-marker',
+            ],
+            response: 'success',
+            environment: {
+              if (source == 'environment') 'RAYGUN_TOKEN': 'old-marker',
+            },
+          );
+          final output = '${result.stdout}${result.stderr}';
+          expect(result.exitCode, 2, reason: output);
+          expect(output, isNot(contains('TEST REQUEST:')));
+          expect(output, isNot(contains('old-marker')));
+        });
+      }
+      if (key == null) continue;
+      final args = invocations[name]!
+          .where((arg) => !arg.startsWith('--$flag='))
+          .toList();
+      test(
+        '$name rejects a shadowed token in the environment identifier',
+        () async {
+          final result = await runCli(
+            args,
+            response: 'success',
+            environment: {key: 'old-marker', 'RAYGUN_TOKEN': 'old-marker'},
+          );
+          expect(result.exitCode, 2, reason: result.stdout);
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        },
+      );
+      test(
+        '$name protects interpolated identifiers across token redefinition',
+        () async {
+          File(p.join(tempDir.path, '.env')).writeAsStringSync(
+            'export RAYGUN_TOKEN = old-marker\n'
+            'ALIAS=\${RAYGUN_TOKEN}\n$key=prefix-\$ALIAS\n'
+            'RAYGUN_TOKEN=new-marker\n',
+          );
+          final result = await runCli(args, response: 'success');
+          expect(result.exitCode, 2, reason: result.stdout);
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+          expect(
+            '${result.stdout}${result.stderr}',
+            isNot(contains('-marker')),
+          );
+        },
+      );
+    }
+
     for (final name in ['proguard', 'dsym', 'deployments', 'symbols list']) {
       test('$name rejects a redirect without following it', () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -437,6 +523,34 @@ void main() {
     }
 
     for (final (name, body) in [
+      (
+        'deployments',
+        '{"identifier":"id","applicationIdentifier":"app","version":"9.9.9"}',
+      ),
+      ('symbols upload', '{"name":"app.symbols","version":"9.9.9"}'),
+      ('symbols upload', '{"name":"other.symbols","version":"1.2.3"}'),
+      (
+        'symbols upload',
+        '{"name":"app.symbols","version":"1.2.3","applicationIdentifier":"wrong"}',
+      ),
+      (
+        'symbols list',
+        '[{"name":"x","identifier":"id","version":"1","applicationIdentifier":"wrong"}]',
+      ),
+      ('sourcemap', '{"fileName":"other.js.map"}'),
+      (
+        'sourcemap',
+        '{"fileName":"app.js.map","applicationIdentifier":"wrong"}',
+      ),
+      (
+        'sourcemap',
+        '{"fileName":"app.js.map","uri":"https://example.com/other.js"}',
+      ),
+      ('flutter sourcemap', '{"fileName":"main.dart.js.map","uri":false}'),
+      (
+        'bulk sourcemap',
+        '{"sourceMaps":[{"fileName":"app.js.map","uri":"https://example.com/app.js"},{"fileName":"app.js"}],"failures":[]}',
+      ),
       ('sourcemap', '{"error":"rejected"}'),
       ('flutter sourcemap', '{"fileName":" "}'),
       ('symbols upload', '{"error":"rejected"}'),
@@ -732,20 +846,43 @@ void main() {
       },
     );
 
-    test('bulk upload reports both errors for one duplicate URL', () async {
-      File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
-        '[{"filename":"app.js.map","url":"https://example.com/app.js"},'
-        '{"filename":"app.js","url":"https://example.com/app.js"}]',
-      );
-      final result = await runCli(
-        invocations['bulk sourcemap']!,
-        response: 'duplicate-url',
-      );
-      expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
-      expect(result.stdout, contains('Uploaded: 1; failed: 1; errors: 2'));
-      expect(result.stdout, contains('app.js: urlmap contains duplicate url'));
-      expect(result.stdout, contains('app.js: app.js does not have a url'));
-    });
+    test(
+      'bulk upload rejects duplicate URLs before sending any files',
+      () async {
+        File(p.join(tempDir.path, 'urlmap.json')).writeAsStringSync(
+          '[{"filename":"app.js.map","url":"https://example.com/app.js"},'
+          '{"filename":"app.js","url":"https://example.com/app.js"}]',
+        );
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'success',
+        );
+        expect(result.exitCode, 2, reason: result.stdout);
+        expect(result.stdout, contains('Duplicate URL'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      },
+    );
+
+    test(
+      'bulk upload reports both errors when Raygun detects a URL conflict',
+      () async {
+        final result = await runCli(
+          invocations['bulk sourcemap']!,
+          response: 'duplicate-url',
+        );
+        expect(
+          result.exitCode,
+          1,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('Uploaded: 1; failed: 1; errors: 2'));
+        expect(
+          result.stdout,
+          contains('app.js: urlmap contains duplicate url'),
+        );
+        expect(result.stdout, contains('app.js: app.js does not have a url'));
+      },
+    );
   });
 
   group('E2E: HTTP request safety', () {
@@ -846,6 +983,35 @@ void main() {
   }
 
   group('E2E: natural process termination', () {
+    for (final (name, status) in [
+      ('symbols list', 401),
+      ('symbols delete', 404),
+    ]) {
+      test('$name releases the shared connection after HTTP $status', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        var requests = 0;
+        server.listen((request) async {
+          await request.drain<void>();
+          if (++requests == 1) {
+            request.response.statusCode = status;
+            request.response.write('denied');
+          } else {
+            request.response.write('[]');
+          }
+          await request.response.close();
+        });
+        final result = await runBounded(
+          invocations[name]!,
+          server: server,
+          scenario: 'reuse-symbols',
+        );
+        expect(result.exitCode, 0, reason: result.stderr);
+        expect(requests, 2, reason: result.stdout);
+        expect(result.stdout, contains('Symbols results: false, true'));
+      });
+    }
+
     for (final scenario in ['stalled-upload', 'slow-upload']) {
       test('embedded dSYM $scenario preserves the shared client', () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -1511,6 +1677,7 @@ void main() {
     }
 
     for (final uri in [
+      'https://<host>/app.js',
       'https://bad host/app.js',
       'https://example.com:99999/app.js',
       'https://example.com/%zz',
@@ -1533,6 +1700,18 @@ void main() {
     }
 
     for (final uri in [
+      'https://<host>/app.js',
+      r'https://${HOST}/app.js',
+      'https://foo|bar/app.js',
+      'https://%20/app.js',
+      'https://example%2Fcom/app.js',
+      'https://%3Chost%3E/app.js',
+      'https://%2Dhost.example/app.js',
+      'https://bad-.example/app.js',
+      'https://127.0.0.256/app.js',
+      'https://example.com:/app.js',
+      'https://example.com:+443/app.js',
+      'https://[::1]:0x1bb/app.js',
       'https://',
       'ftp://example.com/app.js',
       'file:relative.js',
@@ -1562,24 +1741,55 @@ void main() {
       );
     }
 
-    test(
-      'Flutter rejects a hostless base URI before sending a request',
-      () async {
+    for (final base in ['https://', 'https://<host>/']) {
+      test(
+        'Flutter rejects invalid base URI $base before sending a request',
+        () async {
+          final result = await runCli([
+            'sourcemap',
+            '--platform=flutter',
+            '--app-id=test-app',
+            '--token=test-token',
+            '--base-uri=$base',
+          ], response: 'success');
+          expect(
+            result.exitCode,
+            2,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(result.stdout, isNot(contains('TEST REQUEST:')));
+        },
+      );
+    }
+
+    for (final host in [
+      'localhost:8080',
+      '127.0.0.1',
+      '[::1]:8080',
+      '[2001:db8::1]',
+      'cdn-1.example.',
+      'bücher.example',
+    ]) {
+      test('accepts valid sourcemap host $host with escaped path', () async {
         final result = await runCli([
-          'sourcemap',
-          '--platform=flutter',
-          '--app-id=test-app',
-          '--token=test-token',
-          '--base-uri=https://',
+          ...invocations['sourcemap']!,
+          '--uri=https://$host/a%20b.js',
         ], response: 'success');
-        expect(
-          result.exitCode,
-          2,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
-        expect(result.stdout, isNot(contains('TEST REQUEST:')));
-      },
-    );
+        expect(result.exitCode, 0, reason: result.stdout);
+      });
+    }
+
+    test('accepts equivalent URI spelling in a sourcemap confirmation', () async {
+      final result = await runCli(
+        invocations['sourcemap']!,
+        response: 'success',
+        environment: {
+          'CLI_TEST_BODY':
+              '{"fileName":"app.js.map","uri":"https://EXAMPLE.com:443/app.js"}',
+        },
+      );
+      expect(result.exitCode, 0, reason: result.stdout);
+    });
 
     test('Flutter accepts an explicit HTTP URI and custom input map', () async {
       File(p.join(tempDir.path, 'build/web/main.dart.js.map')).deleteSync();
