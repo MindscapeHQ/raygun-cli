@@ -41,6 +41,8 @@ class SymbolsCommand extends RaygunCommand {
     required String token,
   }) async {
     validateArguments(command);
+    // Embedders can pass an app ID directly without resolving ConfigProp.appId.
+    ConfigProp.validateIdentifier(appId, command);
     final subcommand = command.command?.name;
     final options = command.options;
     if (subcommand != 'delete' && options.contains('id')) {
@@ -66,11 +68,9 @@ class SymbolsCommand extends RaygunCommand {
     }
 
     if (subcommand == 'delete') {
-      return api.deleteSymbols(
-        appId: appId,
-        token: token,
-        id: requireOption(command, 'id'),
-      );
+      final id = requireOption(command, 'id');
+      ConfigProp.validateIdentifier(id, command);
+      return api.deleteSymbols(appId: appId, token: token, id: id);
     }
 
     throw const UsageException(

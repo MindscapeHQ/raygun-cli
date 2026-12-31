@@ -206,8 +206,11 @@ Future<void> main(List<String> arguments) async {
       }
       if (request.url.path.endsWith('/deployments')) {
         return http.Response(
-          '{"identifier":"deployment-123","version":"1.2.3",'
-          '"applicationIdentifier":"test-app"}',
+          jsonEncode({
+            'identifier': 'deployment-123',
+            'version': jsonDecode(request.body)['version'],
+            'applicationIdentifier': 'test-app',
+          }),
           201,
         );
       }
@@ -227,11 +230,9 @@ Future<void> main(List<String> arguments) async {
         return http.Response('{"name":"app.symbols","version":"1.2.3"}', 200);
       }
       if (request.url.path.endsWith('/source-maps')) {
-        final name =
-            arguments.contains('--platform=flutter') &&
-                !arguments.any((arg) => arg.startsWith('--input-map='))
-            ? 'main.dart.js.map'
-            : 'app.js.map';
+        final name = RegExp(
+          r'filename="([^"]+)"',
+        ).firstMatch(latin1.decode(request.bodyBytes))?.group(1);
         return http.Response(jsonEncode({'fileName': name}), 200);
       }
       throw StateError('Unexpected test request');

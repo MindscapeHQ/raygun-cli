@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class SymbolsApi {
@@ -35,10 +36,16 @@ class SymbolsApi {
       if (response.statusCode == 200 || response.statusCode == 201) {
         // Legacy 201 responses can omit the body. The v3 200 response is JSON.
         if (response.statusCode == 200 || responseBody.isNotEmpty) {
-          requireResponseFields(jsonDecode(responseBody), const [
+          final symbol = requireResponseFields(jsonDecode(responseBody), const [
             'name',
             'version',
-          ]);
+          ], appId: appId);
+          if (symbol['name'] != p.basename(path) ||
+              symbol['version'] != version) {
+            throw const FormatException(
+              'Raygun confirmed a different symbols file or version',
+            );
+          }
         }
         print('Symbols file uploaded successfully: ${response.statusCode}');
         return true;
@@ -72,7 +79,11 @@ class SymbolsApi {
         final string = await readResponseBody(response);
         final listItems = jsonDecode(string) as List<dynamic>;
         for (final item in listItems) {
-          requireResponseFields(item, const ['name', 'identifier', 'version']);
+          requireResponseFields(item, const [
+            'name',
+            'identifier',
+            'version',
+          ], appId: appId);
         }
         print('');
         print('List of symbols:');
@@ -86,6 +97,7 @@ class SymbolsApi {
         return true;
       } else {
         print('Error getting list. Response code: ${response.statusCode}');
+        await discardResponseBody(response);
         return false;
       }
     } catch (e) {
@@ -109,6 +121,7 @@ class SymbolsApi {
 
     try {
       final response = await sendRaygunRequest(httpClient, request);
+      await discardResponseBody(response);
       if (response.statusCode == 204) {
         print('Deleted: $id');
         return true;

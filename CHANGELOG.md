@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Omit unknown option names from errors. Reject duplicate `RAYGUN_TOKEN`
+  definitions in config files and keep overridden tokens out of request URLs.
+- Release shared HTTP connections after failed Flutter symbol lists and deletes.
+- Reject invalid HTTP(S) hosts and repeated bulk sourcemap URLs before upload.
+- Fail if Raygun confirms a different application, file, version or script URI
+  than the one requested.
 - Reject incompatible `symbols` and `sourcemap` options, named pipes as input
   files, and symbolic links in bulk sourcemap ZIPs created on macOS.
 - Follow symlinks before resolving `..` in Unix config paths. Fall back to

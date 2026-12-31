@@ -38,6 +38,22 @@ class ConfigProp {
 
   const ConfigProp({required this.name, required this.envKey});
 
+  /// Check URL identifiers against all token sources, including overridden ones.
+  static void validateIdentifier(String value, ArgResults arguments) {
+    rejectTokenInIdentifier(value, Environment.instance.raygunToken);
+    rejectTokenInIdentifier(value, ConfigFile.instance[token.envKey]);
+    // ArgResults retains only the last value of a repeated option.
+    final argv = arguments.arguments;
+    for (var i = 0; i < argv.length; i++) {
+      final arg = argv[i];
+      if (arg == '--token' && i + 1 < argv.length) {
+        rejectTokenInIdentifier(value, argv[i + 1]);
+      } else if (arg.startsWith('--token=')) {
+        rejectTokenInIdentifier(value, arg.substring('--token='.length));
+      }
+    }
+  }
+
   /// Load the value of the property.
   ///
   /// Resolution order: CLI argument > environment variable > `.env` file.
@@ -48,6 +64,12 @@ class ConfigProp {
   /// which source supplied the value, and a `[VERBOSE] Ignoring blank …`
   /// notice when a present-but-blank value is skipped.
   String load(ArgResults arguments, {bool verbose = false}) {
+    final value = _resolve(arguments, verbose);
+    if (this != token) validateIdentifier(value, arguments);
+    return value;
+  }
+
+  String _resolve(ArgResults arguments, bool verbose) {
     final argValue = arguments.wasParsed(name)
         ? arguments[name] as String?
         : null;
@@ -78,11 +100,6 @@ class ConfigProp {
 
     final fileValue = ConfigFile.instance[envKey];
     if (_isPresent(fileValue)) {
-      // Interpolation can use a token that a higher-priority source overrides.
-      if (this != token) {
-        rejectTokenInIdentifier(fileValue!, Environment.instance.raygunToken);
-        rejectTokenInIdentifier(fileValue, ConfigFile.instance[token.envKey]);
-      }
       if (verbose) {
         final path = ConfigFile.instance.path;
         final suffix = path != null ? ' ($path)' : '';

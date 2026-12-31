@@ -62,8 +62,21 @@ Future<void> main(List<String> arguments) async {
   try {
     results = argParser.parse(arguments);
   } on ArgParserException catch (e) {
-    // The parser's message can include a credential consumed as a value.
-    print('Error: Invalid argument: ${e.argumentName ?? 'unknown option'}');
+    // A missing separator can put the credential in the option name itself.
+    final parsers = [argParser];
+    for (final name in e.commands) {
+      parsers.add(parsers.last.commands[name]!);
+    }
+    final known = parsers
+        .expand((parser) => parser.options.values)
+        .any(
+          (option) =>
+              e.argumentName == '--${option.name}' ||
+              (option.abbr != null && e.argumentName == '-${option.abbr}'),
+        );
+    print(
+      'Error: Invalid argument: ${known ? e.argumentName : 'unknown option'}',
+    );
     if (e.argumentName == '--external-access-token') {
       print(
         'ProGuard and dSYM uploads now require a personal access token with '
