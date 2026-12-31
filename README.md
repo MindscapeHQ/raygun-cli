@@ -110,10 +110,16 @@ A missing token or a bearer token containing a newline returns `2`. If Raygun
 rejects the supplied token, the CLI returns `1`.
 
 Keep tokens out of application IDs, symbol IDs and API keys. These values go
-in request URLs. The CLI rejects identifiers containing the active token and
-checks `.env` identifiers against both file and environment tokens.
+in request URLs. The CLI rejects identifiers containing a token from the command
+line, environment or config file, even if another token takes precedence.
+Define `RAYGUN_TOKEN` only once per config file. The CLI omits unknown option
+names from errors because a missing `=` can make a token part of the name.
+
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
+It also returns `1` if a response confirms a different deployment version,
+Flutter symbols file or version, or sourcemap file or URI. Check Raygun before
+retrying because the server might have processed the write.
 
 File uploads time out after 15 minutes without progress. Each chunk the HTTP
 client reads from the upload restarts that timer, so a large upload can take
@@ -214,7 +220,8 @@ Where the arguments are:
 - `uri` is the full script URI shown in stack traces. Single-file and Flutter
   uploads accept hosted HTTP(S) URLs and absolute app or file URIs, including
   `capacitor://localhost/app.js`, `app:///app.js`, `webpack:///src/index.js`,
-  and `file:///app/main.js`. Relative paths and FTP URLs are invalid.
+  and `file:///app/main.js`. Relative paths, FTP URLs and unresolved host
+  placeholders such as `https://<host>/app.js` are invalid.
 - `input-map` is the map file to upload.
 
 ```
@@ -255,6 +262,8 @@ applies: CLI argument > environment variable > `.env` file.
 - Raygun matches files by basename, ignoring ZIP folders. Every file must have
   exactly one URL map entry using its basename, and every entry must match a
   file. Duplicate filenames are rejected even when they are in different folders.
+- Give each file its own URL. If two entries contain the same URL string, the
+  CLI exits with `2` before uploading any files.
 - The limits are 100 MB for the complete multipart request (ZIP, URL map, and
   multipart overhead), 1,000 ZIP entries including folders, 128 MB uncompressed
   total, and 65 MB per file. The CLI uses conservative decimal MB limits

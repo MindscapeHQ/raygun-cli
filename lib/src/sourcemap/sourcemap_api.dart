@@ -24,11 +24,11 @@ class SourcemapApi {
     required String urlMapPath,
   }) async {
     requirePathSegment('app-id', appId, token);
-    final Set<String> filenames;
+    final Map<String, Uri> pending;
     final RaygunMultipartRequest request;
     try {
-      filenames = _bulkFilenames(path);
-      final urlMap = _readBulkUrlMap(urlMapPath, filenames);
+      final String urlMap;
+      (urlMap, pending) = _readBulkUrlMap(urlMapPath, _bulkFilenames(path));
       request =
           RaygunMultipartRequestBuilder(
                 'https://api.raygun.com/v3/applications/$appId/source-maps/bulk',
@@ -53,7 +53,7 @@ class SourcemapApi {
     }
 
     try {
-      print('Uploading ${filenames.length} files from: $path');
+      print('Uploading ${pending.length} files from: $path');
       final response = await sendRaygunRequest(httpClient, request);
       final body = await readResponseBody(response);
       if (response.statusCode != 200) {
@@ -69,15 +69,21 @@ class SourcemapApi {
       final uploaded = result['sourceMaps'] as List;
       final failures = result['failures'] as List;
       for (final entry in uploaded) {
-        requireResponseFields(entry, const ['fileName']);
-        final name = entry['fileName'] as String;
-        if (!filenames.remove(p.posix.basename(name.replaceAll('\\', '/')))) {
+        final file = requireResponseFields(entry, const [
+          'fileName',
+        ], appId: appId);
+        final name = file['fileName'] as String;
+        final expected = pending.remove(
+          p.posix.basename(name.replaceAll('\\', '/')),
+        );
+        if (expected == null) {
           throw const FormatException(
             'Unexpected or duplicate bulk upload result',
           );
         }
+        _checkUri(file, expected);
       }
-      if (failures.isEmpty && filenames.isNotEmpty) {
+      if (failures.isEmpty && pending.isNotEmpty) {
         throw const FormatException('Incomplete bulk upload response');
       }
       final failedFiles = <String>{};
@@ -188,7 +194,10 @@ class SourcemapApi {
     }
   }
 
-  String _readBulkUrlMap(String path, Set<String> filenames) {
+  (String, Map<String, Uri>) _readBulkUrlMap(
+    String path,
+    Set<String> filenames,
+  ) {
     final file = requireInputFile(path);
     if (file.lengthSync() > 100000000) {
       throw const FormatException('URL map exceeds the 100 MB request limit');
@@ -197,7 +206,8 @@ class SourcemapApi {
     if (entries is! List || entries.isEmpty) {
       throw const FormatException('URL map must be a nonempty JSON array');
     }
-    final mapped = <String>{};
+    final mapped = <String, Uri>{};
+    final urls = <String>{};
     for (final entry in entries) {
       if (entry is! Map<String, dynamic> ||
           entry['filename'] is! String ||
@@ -218,25 +228,38 @@ class SourcemapApi {
           'URL map needs a full HTTP(S) URL for: $filename',
         );
       }
-      if (!mapped.add(filename)) {
+      if (mapped.containsKey(filename)) {
         throw FormatException('Duplicate URL map filename: $filename');
       }
-      if (!filenames.contains(filename)) {
+      if (!filenames.remove(filename)) {
         throw FormatException('URL map filename not found in ZIP: $filename');
       }
+      if (!urls.add(entry['url'] as String)) {
+        throw FormatException('Duplicate URL in URL map for: $filename');
+      }
+      mapped[filename] = url;
     }
-    final missing = filenames.difference(mapped);
-    if (missing.isNotEmpty) {
+    if (filenames.isNotEmpty) {
       throw FormatException(
-        'ZIP files missing from URL map: ${missing.join(', ')}',
+        'ZIP files missing from URL map: ${filenames.join(', ')}',
       );
     }
     try {
-      return jsonEncode(entries);
+      return (jsonEncode(entries), mapped);
     } on JsonUnsupportedObjectError {
       throw const FormatException('URL map cannot be encoded as JSON');
     } on StackOverflowError {
       throw const FormatException('URL map nesting is too deep');
+    }
+  }
+
+  void _checkUri(Map<String, dynamic> file, Uri expected) {
+    if (!file.containsKey('uri')) return;
+    final uri = file['uri'];
+    if (uri is! String || parseSourcemapUri(uri) != expected) {
+      throw const FormatException(
+        'Raygun did not confirm the requested script URI',
+      );
     }
   }
 
@@ -249,6 +272,7 @@ class SourcemapApi {
     required String uri,
   }) async {
     requirePathSegment('app-id', appId, token);
+    final expected = requireSourcemapUri(uri);
     print('Uploading: $path');
 
     final request = RaygunMultipartRequestBuilder(
@@ -261,7 +285,15 @@ class SourcemapApi {
       final responseBody = await readResponseBody(response);
 
       if (response.statusCode == 200) {
-        requireResponseFields(jsonDecode(responseBody), const ['fileName']);
+        final file = requireResponseFields(jsonDecode(responseBody), const [
+          'fileName',
+        ], appId: appId);
+        if (file['fileName'] != p.basename(path)) {
+          throw const FormatException(
+            'Raygun confirmed a different sourcemap file',
+          );
+        }
+        _checkUri(file, expected);
         print('File uploaded successfully!');
         return true;
       }

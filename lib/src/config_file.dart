@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dotenv/dotenv.dart';
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/command_input.dart';
+import 'package:raygun_cli/src/environment.dart';
 
 /// Wraps access to a `.env` config file.
 ///
@@ -119,7 +120,28 @@ class ConfigFile {
     try {
       // DotEnv converts paths to URIs, which would collapse link/.. too early.
       final resolved = requireInputFile(path).resolveSymbolicLinksSync();
-      return DotEnv(quiet: true)..load([resolved]);
+      final env = DotEnv(quiet: true)..load([resolved]);
+      // DotEnv expands references in order, but only retains the last value.
+      // An earlier token could otherwise survive in an interpolated identifier.
+      if (env[Environment.raygunTokenKey] != null) {
+        var seenToken = false;
+        for (final line in File(resolved).readAsLinesSync()) {
+          final separator = line.indexOf('=');
+          if (separator < 0) continue;
+          final key = line
+              .substring(0, separator)
+              .replaceAll('export', '')
+              .trim();
+          if (key != Environment.raygunTokenKey) continue;
+          if (seenToken) {
+            throw const UsageException(
+              'Define RAYGUN_TOKEN only once in the config file',
+            );
+          }
+          seenToken = true;
+        }
+      }
+      return env;
     } on FileSystemException catch (e) {
       throw UsageException('Cannot read config file "$path": ${e.message}');
     } on FormatException catch (e) {

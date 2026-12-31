@@ -79,6 +79,10 @@ Future<String> readResponseBody(StreamedResponse response) => response.stream
     .transform(utf8.decoder)
     .join();
 
+/// Release the connection without buffering or decoding an unused body.
+Future<void> discardResponseBody(StreamedResponse response) =>
+    response.stream.timeout(_httpTimeout).drain<void>();
+
 /// Omits request URLs, parser source excerpts and reflected credentials.
 String safeDiagnostic(Object value, String token, {String? apiKey}) {
   final message = switch (value) {
@@ -128,8 +132,12 @@ void requirePathSegment(String option, String value, String token) {
   }
 }
 
-/// Checks the nonempty text fields required to confirm a Raygun result.
-void requireResponseFields(Object? result, List<String> fields) {
+/// Checks required text fields and any application ID returned by Raygun.
+Map<String, dynamic> requireResponseFields(
+  Object? result,
+  List<String> fields, {
+  String? appId,
+}) {
   if (result is! Map<String, dynamic>) {
     throw const FormatException('Expected a JSON object from Raygun');
   }
@@ -139,6 +147,12 @@ void requireResponseFields(Object? result, List<String> fields) {
       throw FormatException('Missing or invalid $field in Raygun response');
     }
   }
+  if (appId != null &&
+      result.containsKey('applicationIdentifier') &&
+      result['applicationIdentifier'] != appId) {
+    throw const FormatException('Raygun returned a different application');
+  }
+  return result;
 }
 
 /// Decodes a Raygun response that must be a JSON object.

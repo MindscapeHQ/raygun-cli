@@ -49,6 +49,11 @@ class DeploymentsApi {
           'applicationIdentifier',
           'version',
         ]);
+        if (deployment['version'] != version) {
+          throw const FormatException(
+            'Raygun confirmed a different deployment version',
+          );
+        }
         print('Success creating deployment: ${response.statusCode}');
         print(
           'Deployment identifier: ${safeDiagnostic(deployment['identifier'], token, apiKey: apiKey)}',

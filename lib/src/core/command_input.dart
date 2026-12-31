@@ -16,7 +16,8 @@ final _optionPrefix = RegExp(r'^-(?:-|[a-zA-Z])');
 
 /// Identifiers become part of the URL and can appear in proxy logs.
 void rejectTokenInIdentifier(String value, String? token) {
-  if (token != null && token.trim().isNotEmpty && value.contains(token)) {
+  final candidate = token?.trim();
+  if (candidate != null && candidate.isNotEmpty && value.contains(candidate)) {
     throw const UsageException('A URL identifier contains a Raygun token');
   }
 }
@@ -79,6 +80,14 @@ File requireInputFile(String path) {
 }
 
 final _invalidUriText = RegExp(r'[\s\x00-\x1f\x7f\\]|%(?![0-9a-fA-F]{2})');
+// Uri.parse normalizes empty, signed and hexadecimal ports. Require decimal
+// digits after a port separator, ignoring colons in user info and IPv6.
+final _httpAuthority = RegExp(
+  r'^https?://(?:[^@/?#]*@)?(?:\[[^\]]+\]|[^:@/?#]+)(?::[0-9]+)?(?:[/?#]|$)',
+  caseSensitive: false,
+);
+final _invalidHostCharacter = RegExp(r'[^\p{L}\p{M}\p{N}._-]', unicode: true);
+final _dottedQuad = RegExp(r'^[0-9]+(?:\.[0-9]+){3}$');
 
 /// Checks the original text before Dart can normalize a malformed URL.
 Uri? parseSourcemapUri(String value) {
@@ -89,7 +98,20 @@ Uri? parseSourcemapUri(String value) {
     // Some Dart URIs parse the port lazily, including overflowing integers.
     if (uri.hasPort && (uri.port < 1 || uri.port > 65535)) return null;
     if (uri.isScheme('http') || uri.isScheme('https')) {
-      return uri.host.isEmpty ? null : uri;
+      if (!_httpAuthority.hasMatch(value)) return null;
+      // Dart validates bracketed IPv6 literals, but escapes invalid characters
+      // in ordinary hosts. Check the decoded host, not the path or query.
+      if (uri.host.contains(':')) return uri;
+      var host = Uri.decodeComponent(uri.host);
+      if (host.endsWith('.')) host = host.substring(0, host.length - 1);
+      if (_invalidHostCharacter.hasMatch(host)) return null;
+      for (final label in host.split('.')) {
+        if (label.isEmpty || label.startsWith('-') || label.endsWith('-')) {
+          return null;
+        }
+      }
+      if (_dottedQuad.hasMatch(host)) Uri.parseIPv4Address(host);
+      return uri;
     }
     // App runtimes can use hostless paths. Check the raw slash because Dart
     // normalizes file:relative.js to an absolute path.

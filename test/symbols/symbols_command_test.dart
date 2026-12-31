@@ -40,6 +40,21 @@ void main() {
 
     group('run', () {
       test(
+        'rejects an overridden argument token in an explicit app ID',
+        () async {
+          final args = command.buildParser().parse([
+            'list',
+            '--token=previous',
+          ]);
+          await expectLater(
+            command.run(command: args, appId: 'previous', token: 'current'),
+            throwsA(isA<UsageException>()),
+          );
+          verifyZeroInteractions(mockApi);
+        },
+      );
+
+      test(
         'upload command calls uploadSymbols with correct parameters',
         () async {
           when(
