@@ -68,21 +68,38 @@ class SourcemapApi {
       if (uploaded.isEmpty && failures.isEmpty) {
         throw const FormatException('Bulk upload returned no file results');
       }
-      if (uploaded.any((entry) => entry is! Map<String, dynamic>) ||
-          failures.any(
-            (entry) =>
-                entry is! Map<String, dynamic> ||
-                entry['reason'] is! String ||
-                (entry['fileName'] != null && entry['fileName'] is! String),
-          )) {
+      if (uploaded.any((entry) => entry is! Map<String, dynamic>)) {
         throw const FormatException('Invalid bulk upload response');
       }
-      print('Uploaded: ${uploaded.length}; failed: ${failures.length}');
+      final failedFiles = <String>{};
+      var hasUnnamedErrors = false;
       for (final failure in failures) {
-        print(
-          '${failure['fileName'] ?? '(unspecified file)'}: '
-          '${failure['reason']}',
-        );
+        if (failure is! Map<String, dynamic> ||
+            failure['reason'] is! String ||
+            failure['fileName'] is! String?) {
+          throw const FormatException('Invalid bulk upload response');
+        }
+        final name = failure['fileName'] as String?;
+        if (name == null || name.trim().isEmpty) {
+          hasUnnamedErrors = true;
+        } else {
+          // Raygun can report both the ZIP path and the URL map basename.
+          failedFiles.add(p.posix.basename(name.replaceAll('\\', '/')));
+        }
+      }
+      final label = hasUnnamedErrors ? 'failed (named files)' : 'failed';
+      final errors = failures.length == failedFiles.length
+          ? ''
+          : '; errors: ${failures.length}';
+      print(
+        'Uploaded: ${uploaded.length}; $label: ${failedFiles.length}$errors',
+      );
+      for (final failure in failures) {
+        final name = failure['fileName'] as String?;
+        final file = name == null || name.trim().isEmpty
+            ? '(unspecified file)'
+            : name;
+        print('$file: ${failure['reason']}');
       }
       return failures.isEmpty;
     } catch (e) {

@@ -239,8 +239,11 @@ applies: CLI argument > environment variable > `.env` file.
   total, and 65 MB per file. The CLI uses conservative decimal MB limits
   (1 MB = 1,000,000 bytes) and checks declared ZIP sizes without extracting files.
 - Uploading a file to an existing URL replaces the stored source map/source file.
-- The command prints uploaded and failed counts, followed by each failure's
-  filename and reason. HTTP 200 can still contain partial failures. Under the
+- The command counts each failed file once by basename and prints every error.
+  If Raygun reports two errors for one file, the summary might read
+  `Uploaded: 2; failed: 1; errors: 2`. If any error lacks a filename,
+  `failed (named files)` counts only the files Raygun identified.
+- HTTP 200 can still contain partial failures. Under the
   next-major exit-code contract, `0` means complete success; `1` means an
   HTTP/network error, invalid response, or any partial failure; and `2` means
   invalid input or configuration. If Raygun reports neither uploads nor

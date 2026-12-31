@@ -13,6 +13,8 @@
   that look like options.
 - Reject application and symbol IDs that can change the target of `symbols delete`.
 - Honor `proguard --no-overwrite` and reject unconfirmed uploads on HTTP 200.
+- Count each failed file once in bulk sourcemap uploads, even when Raygun
+  reports multiple errors for that file. The CLI still prints every error.
 - Check upload and deployment responses before reporting success, including
   dSYM rejections that return HTTP 200.
 - Check HTTP(S) URLs consistently across sourcemap uploads. Single-file and

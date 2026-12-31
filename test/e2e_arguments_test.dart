@@ -477,7 +477,7 @@ void main() {
         response: 'duplicate-url',
       );
       expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
-      expect(result.stdout, contains('Uploaded: 1;'));
+      expect(result.stdout, contains('Uploaded: 1; failed: 1; errors: 2'));
       expect(result.stdout, contains('app.js: urlmap contains duplicate url'));
       expect(result.stdout, contains('app.js: app.js does not have a url'));
     });

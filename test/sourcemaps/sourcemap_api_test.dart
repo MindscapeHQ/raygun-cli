@@ -232,7 +232,7 @@ void main() {
           expect(
             output,
             containsAll([
-              'Uploaded: 1; failed: 3',
+              'Uploaded: 1; failed (named files): 1; errors: 3',
               'other/app.js: Invalid source file',
               '(unspecified file): Missing URL',
               '(unspecified file): Unspecified entry',
@@ -240,6 +240,19 @@ void main() {
           );
         },
       );
+
+      test('counts ZIP paths and URL map basenames as the same file', () async {
+        respond({
+          'sourceMaps': [],
+          'failures': [
+            {'fileName': 'other/app.js', 'reason': 'Missing URL'},
+            {'fileName': 'app.js.map', 'reason': 'Missing URL'},
+            {'fileName': 'app.js', 'reason': 'Duplicate URL'},
+          ],
+        });
+        expect(await upload(), isFalse);
+        expect(output, contains('Uploaded: 0; failed: 2; errors: 3'));
+      });
 
       for (final status in [400, 401, 403, 404, 413, 422, 429, 500]) {
         test('HTTP $status is a failure', () async {
