@@ -20,6 +20,7 @@ class DeploymentsApi {
     String? scmIdentifier,
     String? scmType,
   }) async {
+    requirePathSegment('api-key', apiKey);
     final url =
         'https://api.raygun.com/v3/applications/api-key/$apiKey/deployments';
 
@@ -43,18 +44,11 @@ class DeploymentsApi {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final deployment = decodeResponseObject(responseBody);
-        for (final field in const [
+        requireResponseFields(deployment, const [
           'identifier',
           'applicationIdentifier',
           'version',
-        ]) {
-          final value = deployment[field];
-          if (value is! String || value.trim().isEmpty) {
-            throw FormatException(
-              'Invalid deployment response: missing or invalid $field',
-            );
-          }
-        }
+        ]);
         print('Success creating deployment: ${response.statusCode}');
         print(
           'Deployment identifier: ${safeDiagnostic(deployment['identifier'], token, apiKey: apiKey)}',

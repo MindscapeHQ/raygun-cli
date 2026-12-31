@@ -110,6 +110,9 @@ A missing token or a bearer token containing a newline returns `2`. If Raygun
 rejects the supplied token, the CLI returns `1`.
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
+Use `raygun-cli --version` on its own to print the CLI version. Only
+`deployments`, `symbols upload` and `proguard` accept an application version.
+Application IDs, symbol IDs and API keys must each fit in one URL path segment.
 
 The CLI validates `sourcemap bulk-upload` archives locally. Invalid input causes
 the CLI to exit with `2` before sending a request. Raygun validates the contents
@@ -249,8 +252,8 @@ applies: CLI argument > environment variable > `.env` file.
 - HTTP 200 can still contain partial failures. Under the
   next-major exit-code contract, `0` means complete success; `1` means an
   HTTP/network error, invalid response, or any partial failure; and `2` means
-  invalid input or configuration. If Raygun reports neither uploads nor
-  failures for a nonempty ZIP, the CLI returns `1`. Raygun doesn't roll back
+  invalid input or configuration. To confirm success, Raygun must report each
+  ZIP filename exactly once, with no failures. Raygun doesn't roll back
   successful uploads when other files fail.
 
 Use `raygun-cli sourcemap bulk-upload --help` for usage. Bulk upload does not
