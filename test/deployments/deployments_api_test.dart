@@ -42,6 +42,21 @@ void main() {
         });
       }
 
+      for (final secret in ['test-token', 'test-api-key']) {
+        test('rejects $secret in metadata before sending', () async {
+          await expectLater(
+            deploymentsApi.createDeployment(
+              token: 'test-token',
+              apiKey: 'test-api-key',
+              version: '1.0.0',
+              comment: 'Release $secret',
+            ),
+            throwsA(isA<UsageException>()),
+          );
+          verifyZeroInteractions(mockClient);
+        });
+      }
+
       test(
         'returns true when deployment creation is successful (201)',
         () async {
