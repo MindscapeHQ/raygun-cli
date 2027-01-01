@@ -688,6 +688,24 @@ void main() {
       });
     }
 
+    for (final (source, id, response) in [
+      ('environment', 'test-key', 'escaped-key'),
+      ('overridden .env', 'prefix-file-key-suffix', 'success'),
+    ]) {
+      test('rejects an app ID containing the $source API key', () async {
+        File(p.join(tempDir.path, '.env')).writeAsStringSync(fileKey);
+        final result = await runCli(
+          [...args.skip(1), '--app-id=$id'],
+          response: response,
+          environment: {'RAYGUN_API_KEY': 'test-key'},
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(output, isNot(contains(RegExp(r'test-key|file-key'))));
+        expect(output, isNot(contains('TEST REQUEST:')));
+        expect(result.exitCode, 2);
+      });
+    }
+
     for (final (field, secret) in [
       ('version', 'test-token'),
       ('comment', 'cli-key'),
@@ -757,19 +775,36 @@ void main() {
   group('E2E: live deployment safeguards', () {
     const lookup = '/v3/applications/api-key/test-key';
     const deployments = '/v3/applications/test-app/deployments';
-    for (final (name, status, body) in [
-      ('another app', 200, '{"identifier":"other"}'),
-      ('missing identifier', 200, '{}'),
-      ('malformed response', 200, 'not json'),
-      ('access denied', 403, '{"identifier":"test-app"}'),
+    const application = '{"identifier":"test-app","apiKey":"test-key"}';
+    for (final (name, path, status, body) in [
+      (
+        'another app',
+        lookup,
+        200,
+        '{"identifier":"other","apiKey":"test-key"}',
+      ),
+      ('missing identifier', lookup, 200, '{"apiKey":"test-key"}'),
+      ('missing key', lookup, 200, '{"identifier":"test-app"}'),
+      (
+        'wrong key',
+        lookup,
+        200,
+        '{"identifier":"test-app","apiKey":"other-key"}',
+      ),
+      ('malformed lookup', lookup, 200, 'not json'),
+      ('access denied', lookup, 403, application),
+      ('error instead of list', deployments, 200, '{"error":"test-key"}'),
+      ('malformed list', deployments, 200, 'not json: test-key'),
     ]) {
-      test('no writes when key lookup returns $name', () async {
+      test('no writes when preflight returns $name', () async {
         final requests = <String>[];
         final client = MockClient((request) async {
           requests.add('${request.method} ${request.url.path}');
-          return request.url.path == lookup
-              ? http.Response(body, status)
-              : http.Response('[]', 200);
+          if (request.url.path == path) return http.Response(body, status);
+          return http.Response(
+            request.url.path == lookup ? application : '[]',
+            200,
+          );
         });
         addTearDown(client.close);
         await expectLater(
@@ -780,10 +815,18 @@ void main() {
             client: client,
             runCli: (_, _) => throw StateError('Unexpected deployment'),
           ),
-          throwsA(isA<TestFailure>()),
+          throwsA(
+            isA<TestFailure>().having(
+              (e) => e.toString(),
+              'diagnostic',
+              isNot(contains(RegExp(r'test-key|other-key|test-token'))),
+            ),
+          ),
         );
-        expect(requests, contains('GET $lookup'));
-        expect(requests, everyElement(startsWith('GET ')));
+        expect(requests, [
+          'GET $lookup',
+          if (path == deployments) 'GET $deployments',
+        ]);
       });
     }
 
@@ -795,7 +838,7 @@ void main() {
         late String version;
         final client = MockClient((request) async {
           if (request.url.path == lookup) {
-            return http.Response('{"identifier":"test-app"}', 200);
+            return http.Response(application, 200);
           }
           if (request.url.path == deployments) return http.Response('[]', 200);
           if (request.method == 'DELETE') {
