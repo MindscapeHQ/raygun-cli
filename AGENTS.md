@@ -14,7 +14,7 @@
 ## Architecture
 - **CLI Tool**: Uploads sourcemaps, manages obfuscation symbols, tracks deployments for Raygun.com
 - **Main Entry**: `bin/raygun_cli.dart` - CLI argument parsing and command routing
-- **Commands**: `lib/src/` - Five main command modules: sourcemap, symbols, deployments, proguard, dsym
+- **Commands**: `lib/src/` - sourcemap, symbols (Flutter), deployments, proguard, dsym, breakpad (Breakpad and PDB)
 - **APIs**: Each command has corresponding API client (`*_api.dart`) for Raygun REST API calls
 - **Config**: `config_props.dart` handles arg parsing with env var and `.env` file fallbacks (RAYGUN_APP_ID, RAYGUN_TOKEN, RAYGUN_API_KEY). Resolution order: CLI arg > env var > `.env` file. Empty and whitespace-only values at any tier are treated as missing and fall through. With `-v`/`--verbose`, each property's resolved source is logged. See `lib/src/config_file.dart` for `.env` discovery logic — discovery walks up from CWD, stopping at `$HOME`/`%USERPROFILE%`; if neither is set, discovery is restricted to CWD only.
 

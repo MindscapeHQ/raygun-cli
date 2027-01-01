@@ -164,6 +164,51 @@ Map<String, dynamic> decodeResponseObject(String body) {
   return result;
 }
 
+/// dSYM and Breakpad uploads can report a failure even on HTTP 200.
+Future<bool> sendSymbolUpload(
+  Client client,
+  RaygunMultipartRequest request, {
+  required String token,
+  required String fileType,
+}) async {
+  try {
+    final response = await sendRaygunRequest(client, request);
+    final status = response.statusCode;
+    if (status == 413) {
+      print('Error uploading $fileType file: 413 (request too large)');
+      await discardResponseBody(response);
+      return false;
+    }
+    final body = await readResponseBody(response);
+    if (status != 200) {
+      print('Error uploading $fileType file: $status');
+      printResponseError(body, token);
+      return false;
+    }
+
+    final result = decodeResponseObject(body);
+    final message = result['Message'];
+    if (message is! String ||
+        !const {'Success', 'Failure', 'Error'}.contains(result['Status'])) {
+      print('Raygun did not confirm the $fileType upload.');
+      return false;
+    }
+    if (result['Status'] == 'Success') {
+      print('Success uploading $fileType file: $status');
+      return true;
+    }
+
+    print('Error uploading $fileType file: $status');
+    print(safeDiagnostic(message, token));
+    return false;
+  } catch (e) {
+    print(
+      'Exception while uploading $fileType file: ${safeDiagnostic(e, token)}',
+    );
+    return false;
+  }
+}
+
 class RaygunMultipartRequestBuilder {
   late final RaygunMultipartRequest _request;
 

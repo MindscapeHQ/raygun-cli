@@ -385,6 +385,26 @@ Error uploading dSYM file: 200
 No dSYM file found
 ```
 
+##### Breakpad and PDB
+
+Use `breakpad` to upload one Breakpad `.sym` file, portable PDB or Windows PDB.
+Set `RAYGUN_APP_ID` and `RAYGUN_TOKEN` or pass `--app-id` and `--token`.
+The personal access token needs `cr.symbols:write`.
+
+```sh
+raygun-cli breakpad --path=app.sym
+raygun-cli breakpad --path=app.pdb
+```
+
+Upload the file directly, without a ZIP archive, `--version` or `--overwrite`.
+For Flutter `.symbols` files, use `symbols upload` instead.
+
+The CLI checks that the file is readable, nonempty and has a `.sym` or `.pdb`
+extension (case-insensitive). The entire multipart request, including the
+filename and form headers, must fit within 2,001 MB. Local validation failures
+exit with `2` before upload. Raygun checks the file contents. If Raygun rejects
+the file, the CLI exits with `1` even when the HTTP status is 200.
+
 #### Flutter obfuscation symbols
 
 Manages obfuscation symbols to [raygun.com](https://raygun.com).
@@ -491,6 +511,22 @@ If a request fails, the CLI doesn't retry with the other identifier.
 | HTTP 404 | `1` | Check the selected application ID or API key and your access to the application. |
 
 ## Development
+
+### Testing Breakpad and PDB uploads against Raygun
+
+Use a **disposable application** and samples without private data. The test
+uploads three symbol files and checks that Raygun rejects an invalid file.
+The API has no documented delete operation for these uploads. Assume the
+symbols will remain in Raygun.
+
+Set `RAYGUN_LIVE_APP_ID` and `RAYGUN_LIVE_TOKEN` (with `cr.symbols:write`)
+in the environment. Set `RAYGUN_LIVE_SYM`, `RAYGUN_LIVE_PORTABLE_PDB` and
+`RAYGUN_LIVE_WINDOWS_PDB` to the paths of the corresponding sample files.
+From the repository root, run:
+
+```sh
+RAYGUN_LIVE_BREAKPAD=1 dart test integration_test/breakpad_live_test.dart
+```
 
 ### Testing deployments against Raygun
 

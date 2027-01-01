@@ -5,6 +5,7 @@
 /// advanced integrations that want to compose the CLI programmatically.
 library;
 
+export 'src/breakpad/breakpad_command.dart';
 export 'src/core/command_input.dart' show UsageException;
 export 'src/deployments/deployments_command.dart';
 export 'src/dsym/dsym_command.dart';

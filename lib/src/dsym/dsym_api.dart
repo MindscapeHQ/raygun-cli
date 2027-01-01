@@ -23,28 +23,11 @@ class DsymApi {
       type: 'dsym',
     ).addFile('DsymFile', path).build();
 
-    try {
-      final response = await sendRaygunRequest(httpClient, request);
-      final responseBody = await readResponseBody(response);
-
-      final result = response.statusCode == 200
-          ? decodeResponseObject(responseBody)
-          : null;
-      if (result?['Status'] == 'Success' && result?['Message'] is String) {
-        print('Success uploading dSYM file: ${response.statusCode}');
-        return true;
-      }
-
-      print('Error uploading dSYM file: ${response.statusCode}');
-      if (result == null) {
-        printResponseError(responseBody, token);
-      } else if (result['Status'] == 'Failure' && result['Message'] is String) {
-        print(safeDiagnostic(result['Message'], token));
-      }
-      return false;
-    } catch (e) {
-      print('Exception while uploading dSYM file: ${safeDiagnostic(e, token)}');
-      return false;
-    }
+    return sendSymbolUpload(
+      httpClient,
+      request,
+      token: token,
+      fileType: 'dSYM',
+    );
   }
 }
