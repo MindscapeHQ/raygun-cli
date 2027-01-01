@@ -494,6 +494,40 @@ void main() {
     const fileApp = 'RAYGUN_APP_ID=file-app\n';
     const fileKey = 'RAYGUN_API_KEY=file-key\n';
 
+    for (final (key, value, file) in [
+      ('RAYGUN_API_KEY', '', '$fileApp$fileKey'),
+      ('RAYGUN_API_KEY', 'next-key', fileKey),
+      ('RAYGUN_APP_ID', 'next-app', fileApp),
+    ]) {
+      test(
+        'rejects duplicate $key in .env (${value.isEmpty ? 'blank' : 'populated'})',
+        () async {
+          File(
+            p.join(tempDir.path, '.env'),
+          ).writeAsStringSync('${file}export $key = $value\n');
+          final result = await runCli(
+            [
+              ...args,
+              if (key == 'RAYGUN_API_KEY') '--comment=release file-key',
+            ],
+            response: 'success',
+            environment: {
+              if (value.isEmpty) 'CLI_TEST_EXPECT_APP_ID': 'file-app',
+              if (key == 'RAYGUN_APP_ID') 'CLI_TEST_EXPECT_APP_ID': value,
+            },
+          );
+          final output = '${result.stdout}${result.stderr}';
+          expect(result.exitCode, 2, reason: output);
+          expect(output, contains('Define $key only once'));
+          expect(output, isNot(contains('TEST REQUEST:')));
+          expect(
+            output,
+            isNot(contains(RegExp(r'file-key|file-app|next-key|next-app'))),
+          );
+        },
+      );
+    }
+
     for (final (name, options, env, file, appId, key) in [
       (
         'explicit ID overrides configured keys',
