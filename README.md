@@ -117,9 +117,9 @@ names from errors because a missing `=` can make a token part of the name.
 
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
-It also returns `1` if a response confirms a different deployment version,
-Flutter symbols file or version, or sourcemap file or URI. Check Raygun before
-retrying because the server might have processed the write.
+It also returns `1` if a response confirms a different application ID,
+deployment version, Flutter symbols file or version, or sourcemap file or URI.
+Check Raygun before retrying because the server might have processed the write.
 
 File uploads time out after 15 minutes without progress. Each chunk the HTTP
 client reads from the upload restarts that timer, so a large upload can take
@@ -159,11 +159,10 @@ entry point alone maps these outcomes to process exit codes.
 #### Configuration parameters
 
 All commands require a [personal access token](https://app.raygun.com/user/tokens).
-Use the application ID for `sourcemap`, `symbols`, `proguard` and `dsym`.
-For `deployments`, use the application API key instead of the ID.
+Use the application ID for all commands. [Deployment tracking](#deployment-tracking)
+also supports the application API key as an alternative to the ID.
 
-You can provide these parameters via three sources, listed below in order of
-priority (highest first):
+The CLI resolves each parameter in this order:
 
 1. **CLI argument** — e.g. `--app-id=<id>`
 2. **Environment variable** — e.g. `RAYGUN_APP_ID=<id>`
@@ -201,7 +200,6 @@ Example `.env`:
 # Raygun CLI configuration
 RAYGUN_APP_ID=your-app-id
 RAYGUN_TOKEN=your-personal-access-token
-RAYGUN_API_KEY=your-application-api-key
 ```
 
 See the [sample `.env` file](example/.env.example) for the token scopes each
@@ -449,21 +447,38 @@ raygun-cli symbols delete --id=<id> --app-id=APP_ID --token=TOKEN
 #### Deployment tracking
 
 To [record a deployment](https://raygun.com/documentation/product-guides/deployment-tracking/overview/),
-set `RAYGUN_API_KEY` to your application's API key and `RAYGUN_TOKEN` to a
-personal access token with the `deployments:write` scope. Use CI secrets or a
-local `.env` file to keep credentials out of the command line.
+set `RAYGUN_TOKEN` to a personal access token with the `deployments:write`
+scope. For new integrations, use the same application ID as the other commands:
+
+```sh
+raygun-cli deployments --app-id=APP_ID --version=1.2.3
+```
+
+Raygun also supports `--api-key` so pipelines that used the original deployment
+endpoint can keep using their API key without looking up an application ID.
+Both routes require the personal access token. Store credentials in CI secrets
+or a local `.env` file.
+
+To use a configured target, omit both flags:
 
 ```sh
 raygun-cli deployments --version=1.2.3
 ```
 
+An explicit `--app-id` or `--api-key` overrides configured targets. If you
+provide neither, the CLI looks for `RAYGUN_API_KEY` first, then `RAYGUN_APP_ID`.
+This preserves existing pipelines even when the API key comes from `.env` and
+the ID comes from the environment. Blank values count as missing. Use `-v`
+before `deployments` to see the selected setting without printing its value.
+
 On success, the CLI prints the deployment identifier and exits with `0`.
+If a request fails, the CLI doesn't retry with the other identifier.
 
 | Result | Exit code | What to check |
 | --- | --- | --- |
-| `Error: Missing "token"` or `Error: Missing "api-key"` | `2` | Supply the missing credential. The CLI hasn't sent a request. |
+| Missing token or target, or both target flags supplied | `2` | Supply a token and one target. The CLI hasn't sent a request. |
 | HTTP 401 | `1` | Raygun rejected the supplied token. Check that it's valid. |
-| HTTP 404 | `1` | Check the application API key and your access to the application. |
+| HTTP 404 | `1` | Check the selected application ID or API key and your access to the application. |
 
 ## Development
 

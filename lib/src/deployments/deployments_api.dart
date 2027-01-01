@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
 class DeploymentsApi {
@@ -8,21 +9,32 @@ class DeploymentsApi {
 
   DeploymentsApi.create() : httpClient = http.Client();
 
-  /// Creates a deployment in Raygun.
+  /// Creates a deployment using exactly one of [appId] and [apiKey].
   /// Returns true if the deployment was created successfully.
   Future<bool> createDeployment({
     required String token,
-    required String apiKey,
     required String version,
+    String? appId,
+    String? apiKey,
     String? ownerName,
     String? emailAddress,
     String? comment,
     String? scmIdentifier,
     String? scmType,
   }) async {
-    requirePathSegment('api-key', apiKey, token);
-    final url =
-        'https://api.raygun.com/v3/applications/api-key/$apiKey/deployments';
+    final String target;
+    if (appId != null && apiKey == null) {
+      requirePathSegment('app-id', appId, token);
+      target = appId;
+    } else if (apiKey != null && appId == null) {
+      requirePathSegment('api-key', apiKey, token);
+      target = 'api-key/$apiKey';
+    } else {
+      throw const UsageException(
+        'Provide exactly one of --app-id or --api-key',
+      );
+    }
+    final url = 'https://api.raygun.com/v3/applications/$target/deployments';
 
     final payload = {
       'version': version,
@@ -48,7 +60,7 @@ class DeploymentsApi {
           'identifier',
           'applicationIdentifier',
           'version',
-        ]);
+        ], appId: appId);
         if (deployment['version'] != version) {
           throw const FormatException(
             'Raygun confirmed a different deployment version',

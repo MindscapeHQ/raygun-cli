@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/deployments/deployments_api.dart';
 import 'package:test/test.dart';
 
@@ -26,6 +27,21 @@ void main() {
         'version': '1.0.0',
       };
 
+      for (final (appId, apiKey) in [(null, null), ('app', 'key')]) {
+        test('requires one target (appId: $appId, apiKey: $apiKey)', () async {
+          await expectLater(
+            deploymentsApi.createDeployment(
+              token: 'test-token',
+              appId: appId,
+              apiKey: apiKey,
+              version: '1.0.0',
+            ),
+            throwsA(isA<UsageException>()),
+          );
+          verifyZeroInteractions(mockClient);
+        });
+      }
+
       test(
         'returns true when deployment creation is successful (201)',
         () async {
@@ -48,7 +64,7 @@ void main() {
         },
       );
 
-      test('returns true with all optional parameters', () async {
+      test('sends deployment metadata unchanged on the app ID route', () async {
         final responseBody = jsonEncode(deployment);
         final response = http.StreamedResponse(
           Stream.value(utf8.encode(responseBody)),
@@ -59,7 +75,7 @@ void main() {
 
         final result = await deploymentsApi.createDeployment(
           token: 'test-token',
-          apiKey: 'test-api-key',
+          appId: 'test-app-id',
           version: '1.0.0',
           ownerName: 'John Doe',
           emailAddress: 'john@example.com',
@@ -69,7 +85,21 @@ void main() {
         );
 
         expect(result, true);
-        verify(mockClient.send(any)).called(1);
+        final request =
+            verify(mockClient.send(captureAny)).captured.single as http.Request;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(
+          DateTime.parse(body.remove('deployedAt') as String).isUtc,
+          isTrue,
+        );
+        expect(body, {
+          'version': '1.0.0',
+          'ownerName': 'John Doe',
+          'emailAddress': 'john@example.com',
+          'comment': 'Test deployment',
+          'scmIdentifier': 'abc123',
+          'scmType': 'GitHub',
+        });
       });
 
       for (final (field, value) in [

@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Record deployments with `--app-id` or `RAYGUN_APP_ID`. Existing `--api-key`
+  and `RAYGUN_API_KEY` configurations still work. Without an explicit target,
+  the CLI uses the configured API key first, then the application ID.
 - Omit unknown option names from errors. Reject duplicate `RAYGUN_TOKEN`
   definitions in config files and keep overridden tokens out of request URLs.
 - Release shared HTTP connections after failed Flutter symbol lists and deletes.

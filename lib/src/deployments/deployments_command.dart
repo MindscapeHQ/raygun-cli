@@ -30,10 +30,17 @@ class DeploymentsCommand extends RaygunCommand {
         negatable: false,
         help: 'Print deployments usage information',
       )
-      ..addOption('token', help: 'Raygun personal access token (RAYGUN_TOKEN)')
+      ..addOption(
+        'app-id',
+        help: 'Raygun application ID (RAYGUN_APP_ID, recommended)',
+      )
       ..addOption(
         'api-key',
-        help: 'Raygun application API key (RAYGUN_API_KEY)',
+        help: 'Alternative application API key (RAYGUN_API_KEY)',
+      )
+      ..addOption(
+        'token',
+        help: 'Personal access token with deployments:write (RAYGUN_TOKEN)',
       )
       ..addOption(
         'version',
@@ -72,6 +79,10 @@ class DeploymentsCommand extends RaygunCommand {
     if (command.wasParsed('help')) {
       print('Usage: raygun-cli $name <arguments>');
       print(buildParser().usage);
+      print(
+        'Choose --app-id or --api-key. Without an explicit target, the CLI '
+        'uses the configured API key first, then the application ID.',
+      );
       return true;
     }
 

@@ -63,13 +63,23 @@ class ConfigProp {
   /// When [verbose] is true, prints a `[VERBOSE] Resolved …` line indicating
   /// which source supplied the value, and a `[VERBOSE] Ignoring blank …`
   /// notice when a present-but-blank value is skipped.
-  String load(ArgResults arguments, {bool verbose = false}) {
+  String load(ArgResults arguments, {bool verbose = false}) =>
+      loadOptional(arguments, verbose: verbose) ??
+      (throw UsageException(
+        'Missing "$name"\n'
+        '  Please provide "$name" via --$name argument, environment variable '
+        '"$envKey", or as "$envKey" in a .env config file. '
+        'Empty or whitespace-only values are treated as missing.',
+      ));
+
+  /// Returns null only when every source is missing or blank.
+  String? loadOptional(ArgResults arguments, {bool verbose = false}) {
     final value = _resolve(arguments, verbose);
-    if (this != token) validateIdentifier(value, arguments);
+    if (value != null && this != token) validateIdentifier(value, arguments);
     return value;
   }
 
-  String _resolve(ArgResults arguments, bool verbose) {
+  String? _resolve(ArgResults arguments, bool verbose) {
     final argValue = arguments.wasParsed(name)
         ? arguments[name] as String?
         : null;
@@ -113,13 +123,7 @@ class ConfigProp {
         'falling through',
       );
     }
-
-    throw UsageException(
-      'Missing "$name"\n'
-      '  Please provide "$name" via --$name argument, environment variable '
-      '"$envKey", or as "$envKey" in a .env config file. '
-      'Empty or whitespace-only values are treated as missing.',
-    );
+    return null;
   }
 
   static bool _isPresent(String? value) =>

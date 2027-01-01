@@ -24,7 +24,27 @@ class Deployments {
     final comment = command.option('comment');
     final scmIdentifier = command.option('scm-identifier');
     final scmType = command.option('scm-type');
-    final apiKey = ConfigProp.apiKey.load(command, verbose: verbose);
+    final explicitId = command.option('app-id')?.trim().isNotEmpty ?? false;
+    if (explicitId && (command.option('api-key')?.trim().isNotEmpty ?? false)) {
+      throw const UsageException(
+        'Choose either --app-id or --api-key, not both',
+      );
+    }
+
+    // Preserve the deployment target of pipelines that already configure both.
+    final apiKey = explicitId
+        ? null
+        : ConfigProp.apiKey.loadOptional(command, verbose: verbose);
+    final appId = apiKey == null
+        ? ConfigProp.appId.loadOptional(command, verbose: verbose)
+        : null;
+    if (appId == null && apiKey == null) {
+      throw const UsageException(
+        'Missing deployment target. Provide --app-id or --api-key, or set '
+        'RAYGUN_APP_ID or RAYGUN_API_KEY in the environment or a .env config file. '
+        'Empty or whitespace-only values are treated as missing.',
+      );
+    }
     final token = ConfigProp.token.load(command, verbose: verbose);
 
     if (verbose) {
@@ -38,6 +58,7 @@ class Deployments {
 
     final success = await deploymentsApi.createDeployment(
       token: token,
+      appId: appId,
       apiKey: apiKey,
       version: version,
       ownerName: ownerName,
