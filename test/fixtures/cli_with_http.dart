@@ -77,13 +77,17 @@ Future<void> main(List<String> arguments) async {
       if (body != null) return http.Response(body, 200);
       final token = Platform.environment['CLI_TEST_EXPECT_TOKEN'];
       final key = Platform.environment['CLI_TEST_EXPECT_KEY'];
+      final appId = Platform.environment['CLI_TEST_EXPECT_APP_ID'];
       if (token != null &&
           request.headers['Authorization'] != 'Bearer $token') {
         throw StateError('Unexpected bearer token');
       }
-      if (key != null &&
-          !request.url.path.endsWith('/api-key/$key/deployments')) {
-        throw StateError('Unexpected deployment API key');
+      if (key != null || appId != null) {
+        final target = appId ?? 'api-key/$key';
+        if (request.url.toString() !=
+            'https://api.raygun.com/v3/applications/$target/deployments') {
+          throw StateError('Unexpected deployment target');
+        }
       }
       switch (scenario) {
         case 'echo-error':
@@ -209,7 +213,7 @@ Future<void> main(List<String> arguments) async {
           jsonEncode({
             'identifier': 'deployment-123',
             'version': jsonDecode(request.body)['version'],
-            'applicationIdentifier': 'test-app',
+            'applicationIdentifier': appId ?? 'test-app',
           }),
           201,
         );

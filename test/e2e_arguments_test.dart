@@ -481,6 +481,161 @@ void main() {
     expect(result.exitCode, 2);
   });
 
+  group('E2E: deployment targets', () {
+    const args = ['-v', 'deployments', '--version=1.2.3', '--token=test-token'];
+    const envApp = {'RAYGUN_APP_ID': 'env-app'};
+    const envKey = {'RAYGUN_API_KEY': 'env-key'};
+    const fileApp = 'RAYGUN_APP_ID=file-app\n';
+    const fileKey = 'RAYGUN_API_KEY=file-key\n';
+
+    for (final (name, options, env, file, appId, key) in [
+      (
+        'explicit ID overrides configured keys',
+        ['--app-id=cli-app'],
+        {...envApp, ...envKey},
+        fileKey,
+        'cli-app',
+        null,
+      ),
+      (
+        'explicit key overrides configured IDs',
+        ['--api-key=cli-key'],
+        envApp,
+        fileApp,
+        null,
+        'cli-key',
+      ),
+      (
+        'environment ID overrides file ID',
+        <String>[],
+        envApp,
+        fileApp,
+        'env-app',
+        null,
+      ),
+      (
+        'blank values fall through to file ID',
+        ['--app-id= ', '--api-key='],
+        {'RAYGUN_APP_ID': ' ', 'RAYGUN_API_KEY': ' '},
+        '${fileApp}RAYGUN_API_KEY=\n',
+        'file-app',
+        null,
+      ),
+      (
+        'environment key wins over both IDs',
+        <String>[],
+        {...envApp, ...envKey},
+        fileApp,
+        null,
+        'env-key',
+      ),
+      (
+        'file key wins over environment ID',
+        <String>[],
+        envApp,
+        fileKey,
+        null,
+        'file-key',
+      ),
+      (
+        'file key wins over file ID',
+        <String>[],
+        <String, String>{},
+        '$fileApp$fileKey',
+        null,
+        'file-key',
+      ),
+    ]) {
+      test(name, () async {
+        File(p.join(tempDir.path, '.env')).writeAsStringSync(file);
+        final result = await runCli(
+          [...args, ...options],
+          response: 'success',
+          environment: {
+            ...env,
+            'CLI_TEST_EXPECT_TOKEN': 'test-token',
+            'CLI_TEST_EXPECT_APP_ID': ?appId,
+            'CLI_TEST_EXPECT_KEY': ?key,
+          },
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+        expect('TEST REQUEST: POST'.allMatches(output), hasLength(1));
+        expect(
+          output,
+          contains('Resolved ${appId != null ? 'app-id' : 'api-key'} from'),
+        );
+        expect(
+          output,
+          isNot(contains(RegExp(r'test-token|(?:cli|env|file)-(?:key|app)'))),
+        );
+      });
+    }
+
+    for (final (name, options, env, diagnostic) in [
+      (
+        'both explicit targets',
+        ['--app-id=cli-app', '--api-key=cli-key'],
+        envKey,
+        '--api-key',
+      ),
+      ('neither target', <String>[], <String, String>{}, 'RAYGUN_APP_ID'),
+      (
+        'malformed explicit ID with configured key',
+        ['--app-id=bad/path'],
+        envKey,
+        '--app-id',
+      ),
+      (
+        'invalid implicit key with valid ID',
+        <String>[],
+        {...envApp, 'RAYGUN_API_KEY': 'bad/path'},
+        '--api-key',
+      ),
+      (
+        'overridden token in ID',
+        ['--app-id=old-token'],
+        {'RAYGUN_TOKEN': 'old-token'},
+        'Raygun token',
+      ),
+    ]) {
+      test('rejects $name without a request', () async {
+        final result = await runCli(
+          [...args, ...options],
+          response: 'success',
+          environment: env,
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 2, reason: output);
+        expect(output, contains(diagnostic));
+        expect(output, isNot(contains('TEST REQUEST:')));
+        expect(
+          output,
+          isNot(contains(RegExp(r'old-token|test-token|cli-key|bad/path'))),
+        );
+      });
+    }
+
+    test('a different confirmed ID fails without retrying by key', () async {
+      final result = await runCli(
+        [...args, '--app-id=cli-app'],
+        response: 'success',
+        environment: {
+          ...envKey,
+          'CLI_TEST_BODY':
+              '{"identifier":"id","version":"1.2.3","applicationIdentifier":"other-app"}',
+        },
+      );
+      expect(result.exitCode, 1, reason: result.stdout);
+      expect(
+        'TEST REQUEST: POST'.allMatches(result.stdout as String),
+        hasLength(1),
+      );
+      expect(result.stdout, contains('different application'));
+      expect(result.stdout, isNot(contains('Deployment created successfully')));
+    });
+  });
+
   group('E2E: targets and confirmations', () {
     for (final name in [
       'sourcemap',
