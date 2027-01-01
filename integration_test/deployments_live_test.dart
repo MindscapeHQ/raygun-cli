@@ -79,7 +79,23 @@ Future<void> checkDeployments({
     return response;
   }
 
-  // Confirm read access before creating anything.
+  Future<Map<String, dynamic>> readObject(Uri uri, String description) async {
+    final response = await request('GET', uri, 200);
+    try {
+      return decodeResponseObject(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      fail('Invalid response for $description');
+    }
+  }
+
+  // Verify both targets before the first write, not during cleanup.
+  final application = await readObject(
+    base.replace(pathSegments: ['v3', 'applications', 'api-key', apiKey]),
+    'application lookup',
+  );
+  if (application['identifier'] != appId) {
+    fail('The API key does not identify the disposable application.');
+  }
   await request('GET', base.replace(queryParameters: {'count': '1'}), 200);
   for (final byId in [true, false]) {
     final route = byId ? 'app-id' : 'api-key';
@@ -87,8 +103,7 @@ Future<void> checkDeployments({
     print('Testing $route with version $version');
     final result = await runCli(version, {
       'RAYGUN_TOKEN': token,
-      'RAYGUN_APP_ID': appId,
-      if (!byId) 'RAYGUN_API_KEY': apiKey,
+      if (byId) 'RAYGUN_APP_ID': appId else 'RAYGUN_API_KEY': apiKey,
     });
     final output = '${result.stdout}\n${result.stderr}';
     // Never include captured CLI output or Raygun response bodies in failures.
@@ -102,15 +117,8 @@ Future<void> checkDeployments({
     final id = match[1]!;
     requirePathSegment('deployment-id', id, token);
     final uri = base.replace(pathSegments: [...base.pathSegments, id]);
-    final response = await request('GET', uri, 200);
-    final Object? deployment;
-    try {
-      deployment = jsonDecode(response.body);
-    } on FormatException {
-      fail('Invalid deployment response for $version');
-    }
-    if (deployment is! Map ||
-        deployment['identifier'] != id ||
+    final deployment = await readObject(uri, version);
+    if (deployment['identifier'] != id ||
         deployment['applicationIdentifier'] != appId ||
         deployment['version'] != version) {
       fail('Cannot verify ownership of $version. Refusing to delete it.');

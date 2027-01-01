@@ -471,12 +471,18 @@ This preserves existing pipelines even when the API key comes from `.env` and
 the ID comes from the environment. Blank values count as missing. Use `-v`
 before `deployments` to see the selected setting without printing its value.
 
+Pass each target flag only once. Repeating a flag with a different value,
+including a blank, exits with `2` before any request. Identical repeats work.
+The CLI also exits with `2` before logging or sending deployment metadata if
+any field contains a token or API key from the arguments, environment or
+`.env` file, even when another value overrides that credential.
+
 On success, the CLI prints the deployment identifier and exits with `0`.
 If a request fails, the CLI doesn't retry with the other identifier.
 
 | Result | Exit code | What to check |
 | --- | --- | --- |
-| Missing token or target, or both target flags supplied | `2` | Supply a token and one target. The CLI hasn't sent a request. |
+| Missing token or target, or conflicting target flags | `2` | Supply a token and one target. The CLI hasn't sent a request. |
 | HTTP 401 | `1` | Raygun rejected the supplied token. Check that it's valid. |
 | HTTP 404 | `1` | Check the selected application ID or API key and your access to the application. |
 
@@ -489,14 +495,18 @@ routes live, use a **disposable application**. The test creates two deployments,
 one at a time, and can trigger notifications or integrations.
 
 Set `RAYGUN_LIVE_APP_ID` and `RAYGUN_LIVE_API_KEY` for the **same application**.
-Set `RAYGUN_LIVE_TOKEN` to a personal access token with `deployments:read` and
-`deployments:write`. Supply these through the environment, not a `.env` file.
+Set `RAYGUN_LIVE_TOKEN` to a personal access token with `applications:read`,
+`deployments:read` and `deployments:write`. Only the test needs the read scopes.
+Supply these through the environment, not a `.env` file.
 From the repository root, run:
 
 ```sh
 RAYGUN_LIVE_DEPLOYMENTS=1 dart test integration_test/deployments_live_test.dart
 ```
 
+Before either write, the test looks up the application by API key and stops
+if it can't confirm the expected ID or read deployments. It runs the CLI once
+with only the ID and once with only the key as the target.
 The test reads each deployment back and deletes it only if the application ID,
 deployment ID and unique version match. If the test stops before cleanup, use
 the version printed by the test to find the record in Raygun.

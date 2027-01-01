@@ -24,6 +24,12 @@ class Deployments {
     final comment = command.option('comment');
     final scmIdentifier = command.option('scm-identifier');
     final scmType = command.option('scm-type');
+    for (final target in [ConfigProp.appId, ConfigProp.apiKey]) {
+      final selected = command.option(target.name);
+      if (target.argumentValues(command).any((value) => value != selected)) {
+        throw UsageException('Conflicting values for --${target.name}');
+      }
+    }
     final explicitId = command.option('app-id')?.trim().isNotEmpty ?? false;
     if (explicitId && (command.option('api-key')?.trim().isNotEmpty ?? false)) {
       throw const UsageException(
@@ -46,6 +52,13 @@ class Deployments {
       );
     }
     final token = ConfigProp.token.load(command, verbose: verbose);
+
+    validateDeploymentMetadata(
+      [version, ownerName, emailAddress, comment, scmIdentifier, scmType],
+      ConfigProp.token
+          .allValues(command)
+          .followedBy(ConfigProp.apiKey.allValues(command)),
+    );
 
     if (verbose) {
       print('version: $version');
