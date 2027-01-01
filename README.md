@@ -482,6 +482,25 @@ If a request fails, the CLI doesn't retry with the other identifier.
 
 ## Development
 
+### Testing deployments against Raygun
+
+The default `dart test` suite doesn't contact Raygun. To test both deployment
+routes live, use a **disposable application**. The test creates two deployments,
+one at a time, and can trigger notifications or integrations.
+
+Set `RAYGUN_LIVE_APP_ID` and `RAYGUN_LIVE_API_KEY` for the **same application**.
+Set `RAYGUN_LIVE_TOKEN` to a personal access token with `deployments:read` and
+`deployments:write`. Supply these through the environment, not a `.env` file.
+From the repository root, run:
+
+```sh
+RAYGUN_LIVE_DEPLOYMENTS=1 dart test integration_test/deployments_live_test.dart
+```
+
+The test reads each deployment back and deletes it only if the application ID,
+deployment ID and unique version match. If the test stops before cleanup, use
+the version printed by the test to find the record in Raygun.
+
 ### Compiling a binary
 
 Compile a self-contained exec:
