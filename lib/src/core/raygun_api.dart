@@ -171,9 +171,10 @@ Future<bool> sendSymbolUpload(
   required String token,
   required String fileType,
 }) async {
+  int? status;
   try {
     final response = await sendRaygunRequest(client, request);
-    final status = response.statusCode;
+    status = response.statusCode;
     if (status == 413) {
       print('Error uploading $fileType file: 413 (request too large)');
       await discardResponseBody(response);
@@ -186,7 +187,22 @@ Future<bool> sendSymbolUpload(
       return false;
     }
 
-    final result = decodeResponseObject(body);
+    // The reviver sees every decoded key before a Map collapses duplicates.
+    // Each completed object accounts for its unique keys, including nested ones.
+    var unmatchedKeys = 0;
+    final result = jsonDecode(
+      body,
+      reviver: (key, value) {
+        if (key is String) unmatchedKeys++;
+        if (value is Map) unmatchedKeys -= value.length;
+        return value;
+      },
+    );
+    if (result is! Map<String, dynamic> || unmatchedKeys != 0) {
+      throw const FormatException(
+        'Invalid or ambiguous symbol upload response',
+      );
+    }
     final message = result['Message'];
     if (message is! String ||
         !const {'Success', 'Failure', 'Error'}.contains(result['Status'])) {
@@ -205,6 +221,12 @@ Future<bool> sendSymbolUpload(
     print(
       'Exception while uploading $fileType file: ${safeDiagnostic(e, token)}',
     );
+    if (status == null && e is ClientException) {
+      print(
+        'Upload not confirmed. The request may be too large. '
+        'Check the file size, credentials and network connection.',
+      );
+    }
     return false;
   }
 }

@@ -46,10 +46,15 @@ class BreakpadCommand extends RaygunCommand {
     }
 
     validateArguments(command);
-    return api.upload(
-      path: requireOption(command, 'path'),
-      token: ConfigProp.token.load(command, verbose: verbose),
-      appId: ConfigProp.appId.load(command, verbose: verbose),
-    );
+    final path = requireOption(command, 'path');
+    requireConsistentOption(command, 'path');
+    requireConsistentOption(command, 'app-id');
+    final token = ConfigProp.token.load(command, verbose: verbose);
+    final appId = ConfigProp.appId.load(command, verbose: verbose);
+    rejectCredentials('--app-id', [
+      appId,
+    ], ConfigProp.apiKey.allValues(command));
+    rejectCredentials('--path', [path], ConfigProp.credentials(command));
+    return api.upload(path: path, token: token, appId: appId);
   }
 }

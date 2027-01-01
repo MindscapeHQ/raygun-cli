@@ -11,12 +11,13 @@ class BreakpadApi {
 
   BreakpadApi.create() : httpClient = http.Client();
 
-  /// Streams one symbol file. Raygun validates the contents.
-  Future<bool> upload({
+  /// Validates the entire multipart request without sending or reading its body.
+  static RaygunMultipartRequest buildRequest({
     required String appId,
     required String token,
     required String path,
-  }) async {
+  }) {
+    rejectCredentials('--path', [path], [token]);
     final extension = p.extension(path).toLowerCase();
     if (extension != '.sym' && extension != '.pdb') {
       throw const UsageException('Provide a .sym or .pdb file with --path.');
@@ -35,11 +36,21 @@ class BreakpadApi {
         'The upload is too large. The entire request must fit within 2,001 MB.',
       );
     }
+    return request;
+  }
+
+  /// Streams one symbol file. Raygun validates the contents.
+  Future<bool> upload({
+    required String appId,
+    required String token,
+    required String path,
+  }) async {
+    final request = buildRequest(appId: appId, token: token, path: path);
     return sendSymbolUpload(
       httpClient,
       request,
       token: token,
-      fileType: extension == '.sym' ? 'Breakpad' : 'PDB',
+      fileType: p.extension(path).toLowerCase() == '.sym' ? 'Breakpad' : 'PDB',
     );
   }
 }

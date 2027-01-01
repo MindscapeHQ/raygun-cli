@@ -2,22 +2,6 @@ import 'package:http/http.dart' as http;
 import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_api.dart';
 
-/// Reject credentials before logging or publishing deployment metadata.
-void validateDeploymentMetadata(
-  Iterable<String?> fields,
-  Iterable<String?> credentials,
-) {
-  for (final credential in credentials) {
-    final secret = credential?.trim();
-    if (secret == null || secret.isEmpty) continue;
-    if (fields.any((field) => field?.contains(secret) ?? false)) {
-      throw const UsageException(
-        'Deployment metadata contains a Raygun token or API key',
-      );
-    }
-  }
-}
-
 class DeploymentsApi {
   const DeploymentsApi(this.httpClient);
 
@@ -60,7 +44,7 @@ class DeploymentsApi {
       'scmIdentifier': ?scmIdentifier,
       'scmType': ?scmType,
     };
-    validateDeploymentMetadata(payload.values, [token, apiKey]);
+    rejectCredentials('Deployment metadata', payload.values, [token, apiKey]);
     payload['deployedAt'] = DateTime.now().toUtc().toIso8601String();
 
     final request = RaygunPostRequestBuilder(

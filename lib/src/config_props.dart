@@ -38,26 +38,16 @@ class ConfigProp {
 
   const ConfigProp({required this.name, required this.envKey});
 
-  /// Includes earlier occurrences that ArgResults.option would discard.
-  Iterable<String> argumentValues(ArgResults arguments) sync* {
-    final flag = '--$name';
-    final argv = arguments.arguments;
-    for (var i = 0; i < argv.length; i++) {
-      final arg = argv[i];
-      if (arg == flag && i + 1 < argv.length) {
-        yield argv[i + 1];
-      } else if (arg.startsWith('$flag=')) {
-        yield arg.substring(flag.length + 1);
-      }
-    }
-  }
-
   /// Includes overridden credentials so they can't leak into URLs or metadata.
   Iterable<String?> allValues(ArgResults arguments) sync* {
     yield Environment.instance[envKey];
     yield ConfigFile.instance[envKey];
-    yield* argumentValues(arguments);
+    yield* optionValues(arguments, name);
   }
+
+  /// All configured credentials, even when only one is used for the request.
+  static Iterable<String?> credentials(ArgResults arguments) =>
+      token.allValues(arguments).followedBy(apiKey.allValues(arguments));
 
   /// Check URL identifiers against all token sources, including overridden ones.
   static void validateIdentifier(String value, ArgResults arguments) {

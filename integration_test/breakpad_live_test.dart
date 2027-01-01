@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:raygun_cli/src/breakpad/breakpad_api.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -42,30 +44,46 @@ Future<void> checkBreakpad({
 
   final appId = setting('RAYGUN_LIVE_APP_ID');
   final token = setting('RAYGUN_LIVE_TOKEN');
+  final invalid = File(p.join(cwd.path, 'invalid.sym'))
+    ..writeAsStringSync('Not a symbol file');
   final samples = <String, String>{};
-  // Check all three samples before making any persistent uploads.
+  // Validate every request before making any persistent uploads.
   for (final (name, extension, signature) in [
     ('RAYGUN_LIVE_SYM', '.sym', 'MODULE '),
     ('RAYGUN_LIVE_PORTABLE_PDB', '.pdb', 'BSJB'),
     ('RAYGUN_LIVE_WINDOWS_PDB', '.pdb', 'Microsoft C/C++ MSF'),
+    ('invalid', '.sym', null),
   ]) {
-    final path = p.absolute(setting(name));
-    if (p.extension(path).toLowerCase() != extension ||
-        FileSystemEntity.typeSync(path) != FileSystemEntityType.file) {
-      fail('Expected a regular $extension file for $name');
-    }
-    final header = await File(
-      path,
-    ).openRead(0, signature.length).expand((chunk) => chunk).toList();
-    if (String.fromCharCodes(header) != signature) {
-      fail('Wrong format for $name');
+    final path = name == 'invalid' ? invalid.path : p.absolute(setting(name));
+    try {
+      rejectCredentials(
+        'Upload target or path',
+        [appId, path],
+        [
+          settings['RAYGUN_TOKEN'],
+          settings['RAYGUN_API_KEY'],
+          settings['RAYGUN_LIVE_API_KEY'],
+        ],
+      );
+      BreakpadApi.buildRequest(appId: appId, token: token, path: path);
+      if (p.extension(path).toLowerCase() != extension) {
+        fail('Expected a $extension file for $name');
+      }
+      if (signature != null) {
+        final header = await File(
+          path,
+        ).openRead(0, signature.length).expand((chunk) => chunk).toList();
+        if (String.fromCharCodes(header) != signature) {
+          fail('Wrong format for $name');
+        }
+      }
+    } on UsageException {
+      fail('Check the app ID, token, file path and request size for $name');
+    } on FileSystemException {
+      fail('Cannot read $name');
     }
     samples[name] = path;
   }
-
-  final invalid = File(p.join(cwd.path, 'invalid.sym'))
-    ..writeAsStringSync('Not a symbol file');
-  samples['invalid'] = invalid.path;
 
   for (final MapEntry(:key, :value) in samples.entries) {
     final result = await runCli(value, {
