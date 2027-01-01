@@ -5,8 +5,10 @@
   the CLI uses the configured API key first, then the application ID.
 - Reject conflicting repeated deployment targets and deployment metadata that
   contains a configured token or API key before logging it or sending a request.
-- Omit unknown option names from errors. Reject duplicate `RAYGUN_TOKEN`
-  definitions in config files and keep overridden tokens out of request URLs.
+- Reject duplicate `RAYGUN_TOKEN`, `RAYGUN_API_KEY` or `RAYGUN_APP_ID`
+  definitions in config files, including blank values.
+- Omit unknown option names from errors and keep overridden tokens out of
+  request URLs.
 - Release shared HTTP connections after failed Flutter symbol lists and deletes.
 - Reject invalid HTTP(S) hosts and repeated bulk sourcemap URLs before upload.
 - Fail if Raygun confirms a different application, file, version or script URI

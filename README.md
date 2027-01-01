@@ -112,8 +112,8 @@ rejects the supplied token, the CLI returns `1`.
 Keep tokens out of application IDs, symbol IDs and API keys. These values go
 in request URLs. The CLI rejects identifiers containing a token from the command
 line, environment or config file, even if another token takes precedence.
-Define `RAYGUN_TOKEN` only once per config file. The CLI omits unknown option
-names from errors because a missing `=` can make a token part of the name.
+The CLI omits unknown option names from errors because a missing `=` can make
+a token part of the name.
 
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
@@ -184,6 +184,10 @@ directly. The CLI follows symlinks in that path before resolving `..` on Unix.
 
 > ⚠️ A `.env` typically contains secrets — make sure to add it to your
 > `.gitignore` to avoid committing tokens to source control.
+
+Define `RAYGUN_APP_ID`, `RAYGUN_API_KEY` and `RAYGUN_TOKEN` at most once each
+per config file. The CLI exits with `2` before sending a request if a setting
+appears twice, even if one value is blank or both values are identical.
 
 Empty (`RAYGUN_TOKEN=`) and whitespace-only (`RAYGUN_TOKEN="   "`) values are
 treated as **unset** at every tier (CLI argument, environment variable, and

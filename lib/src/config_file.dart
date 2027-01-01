@@ -121,10 +121,15 @@ class ConfigFile {
       // DotEnv converts paths to URIs, which would collapse link/.. too early.
       final resolved = requireInputFile(path).resolveSymbolicLinksSync();
       final env = DotEnv(quiet: true)..load([resolved]);
-      // DotEnv expands references in order, but only retains the last value.
-      // An earlier token could otherwise survive in an interpolated identifier.
-      if (env[Environment.raygunTokenKey] != null) {
-        var seenToken = false;
+      // DotEnv keeps only the last value, which can hide a credential or
+      // silently change the deployment target when a later value is blank.
+      const raygunKeys = {
+        Environment.raygunTokenKey,
+        Environment.raygunApiKeyKey,
+        Environment.raygunAppIdKey,
+      };
+      if (raygunKeys.any((key) => env[key] != null)) {
+        final seen = <String>{};
         for (final line in File(resolved).readAsLinesSync()) {
           final separator = line.indexOf('=');
           if (separator < 0) continue;
@@ -132,13 +137,9 @@ class ConfigFile {
               .substring(0, separator)
               .replaceAll('export', '')
               .trim();
-          if (key != Environment.raygunTokenKey) continue;
-          if (seenToken) {
-            throw const UsageException(
-              'Define RAYGUN_TOKEN only once in the config file',
-            );
+          if (raygunKeys.contains(key) && !seen.add(key)) {
+            throw UsageException('Define $key only once in the config file');
           }
-          seenToken = true;
         }
       }
       return env;
