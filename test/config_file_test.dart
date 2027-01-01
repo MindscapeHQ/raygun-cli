@@ -1,9 +1,43 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:mockito/mockito.dart' show Fake;
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/config_file.dart';
+import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:test/test.dart';
+
+/// Simulates an editor replacing the file immediately after a read.
+class _ReplacingFile extends Fake implements File {
+  _ReplacingFile(this.file, this.replacement);
+
+  final File file;
+  final String replacement;
+
+  @override
+  File get absolute => this;
+
+  @override
+  String get path => file.path;
+
+  @override
+  bool existsSync() => file.existsSync();
+
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
+      file.openSync(mode: mode);
+
+  @override
+  String resolveSymbolicLinksSync() => file.resolveSymbolicLinksSync();
+
+  @override
+  List<String> readAsLinesSync({Encoding encoding = utf8}) {
+    final lines = file.readAsLinesSync(encoding: encoding);
+    file.writeAsStringSync(replacement);
+    return lines;
+  }
+}
 
 void main() {
   group('ConfigFile', () {
@@ -254,6 +288,36 @@ void main() {
     });
 
     group('parsing', () {
+      const original = 'RAYGUN_API_KEY=original-key\n';
+      const duplicate = '${original}RAYGUN_API_KEY=\n';
+
+      ConfigFile loadDuringReplacement(String first, String second) {
+        final path = writeEnv(tempDir, first);
+        final file = _ReplacingFile(File(path), second);
+        return IOOverrides.runZoned(
+          () => ConfigFile.load(explicitPath: path),
+          createFile: (_) => file,
+        );
+      }
+
+      test('rejects duplicates even if the file changes after reading', () {
+        expect(
+          () => loadDuringReplacement(duplicate, original),
+          throwsA(
+            isA<UsageException>().having(
+              (e) => e.message,
+              'message',
+              contains('Define RAYGUN_API_KEY only once'),
+            ),
+          ),
+        );
+      });
+
+      test('uses the validated contents if the file changes after reading', () {
+        final config = loadDuringReplacement(original, duplicate);
+        expect(config['RAYGUN_API_KEY'], 'original-key');
+      });
+
       test('returns null for unknown keys', () {
         writeEnv(tempDir, 'RAYGUN_APP_ID=abc\n');
         final cfg = ConfigFile.load(

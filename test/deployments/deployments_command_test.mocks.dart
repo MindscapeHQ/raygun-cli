@@ -49,8 +49,9 @@ class MockDeploymentsApi extends _i1.Mock implements _i3.DeploymentsApi {
   @override
   _i4.Future<bool> createDeployment({
     required String? token,
-    required String? apiKey,
     required String? version,
+    String? appId,
+    String? apiKey,
     String? ownerName,
     String? emailAddress,
     String? comment,
@@ -60,8 +61,9 @@ class MockDeploymentsApi extends _i1.Mock implements _i3.DeploymentsApi {
       (super.noSuchMethod(
             Invocation.method(#createDeployment, [], {
               #token: token,
-              #apiKey: apiKey,
               #version: version,
+              #appId: appId,
+              #apiKey: apiKey,
               #ownerName: ownerName,
               #emailAddress: emailAddress,
               #comment: comment,

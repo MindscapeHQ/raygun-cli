@@ -1,6 +1,9 @@
 import 'dart:io';
 
-import 'package:dotenv/dotenv.dart';
+// DotEnv.load only accepts paths. Use its parser on the validated snapshot
+// until dotenv exposes in-memory parsing through its public library.
+// ignore: implementation_imports
+import 'package:dotenv/src/parser.dart' show Parser;
 import 'package:path/path.dart' as p;
 import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/environment.dart';
@@ -27,7 +30,7 @@ class ConfigFile {
 
   static ConfigFile? _instance;
 
-  final DotEnv _env;
+  final Map<String, String> _env;
 
   /// The absolute path to the loaded `.env`, or `null` if no file was loaded.
   final String? path;
@@ -35,7 +38,7 @@ class ConfigFile {
   ConfigFile._(this._env, this.path);
 
   /// Empty instance used when no `.env` was found.
-  factory ConfigFile.empty() => ConfigFile._(DotEnv(quiet: true), null);
+  factory ConfigFile.empty() => ConfigFile._(const {}, null);
 
   /// Singleton instance access.
   ///
@@ -116,32 +119,28 @@ class ConfigFile {
     return ConfigFile._(env, discovered);
   }
 
-  static DotEnv _read(String path) {
+  static Map<String, String> _read(String path) {
     try {
-      // DotEnv converts paths to URIs, which would collapse link/.. too early.
-      final resolved = requireInputFile(path).resolveSymbolicLinksSync();
-      final env = DotEnv(quiet: true)..load([resolved]);
-      // DotEnv expands references in order, but only retains the last value.
-      // An earlier token could otherwise survive in an interpolated identifier.
-      if (env[Environment.raygunTokenKey] != null) {
-        var seenToken = false;
-        for (final line in File(resolved).readAsLinesSync()) {
-          final separator = line.indexOf('=');
-          if (separator < 0) continue;
-          final key = line
-              .substring(0, separator)
-              .replaceAll('export', '')
-              .trim();
-          if (key != Environment.raygunTokenKey) continue;
-          if (seenToken) {
-            throw const UsageException(
-              'Define RAYGUN_TOKEN only once in the config file',
-            );
-          }
-          seenToken = true;
+      // Check the same lines we parse, even if another process replaces .env.
+      final lines = requireInputFile(path).readAsLinesSync();
+      const raygunKeys = {
+        Environment.raygunTokenKey,
+        Environment.raygunApiKeyKey,
+        Environment.raygunAppIdKey,
+      };
+      final seen = <String>{};
+      for (final line in lines) {
+        final separator = line.indexOf('=');
+        if (separator < 0) continue;
+        final key = line
+            .substring(0, separator)
+            .replaceAll('export', '')
+            .trim();
+        if (raygunKeys.contains(key) && !seen.add(key)) {
+          throw UsageException('Define $key only once in the config file');
         }
       }
-      return env;
+      return const Parser().parse(lines);
     } on FileSystemException catch (e) {
       throw UsageException('Cannot read config file "$path": ${e.message}');
     } on FormatException catch (e) {

@@ -6,8 +6,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+
+import '../integration_test/deployments_live_test.dart' show checkDeployments;
 
 void main() {
   late Directory tempDir;
@@ -241,7 +245,9 @@ void main() {
               invocations[name]!.first,
               if (source == 'argument') '--token',
               if (source == 'argument') 'old-marker',
-              ...invocations[name]!.skip(1),
+              ...invocations[name]!
+                  .skip(1)
+                  .where((arg) => !arg.startsWith('--$flag=')),
               '--$flag=prefix-old-marker',
             ],
             response: 'success',
@@ -424,7 +430,7 @@ void main() {
     ]) {
       test('$name rejects the active token as --$flag', () async {
         final result = await runCli([
-          ...invocations[name]!,
+          ...invocations[name]!.where((arg) => !arg.startsWith('--$flag=')),
           '--$flag=test-token',
         ], response: 'success');
         expect(result.exitCode, 2, reason: result.stdout);
@@ -481,6 +487,405 @@ void main() {
     expect(result.exitCode, 2);
   });
 
+  group('E2E: deployment targets', () {
+    const args = ['-v', 'deployments', '--version=1.2.3', '--token=test-token'];
+    const envApp = {'RAYGUN_APP_ID': 'env-app'};
+    const envKey = {'RAYGUN_API_KEY': 'env-key'};
+    const fileApp = 'RAYGUN_APP_ID=file-app\n';
+    const fileKey = 'RAYGUN_API_KEY=file-key\n';
+
+    for (final (key, value, file) in [
+      ('RAYGUN_API_KEY', '', '$fileApp$fileKey'),
+      ('RAYGUN_API_KEY', 'next-key', fileKey),
+      ('RAYGUN_APP_ID', 'next-app', fileApp),
+    ]) {
+      test(
+        'rejects duplicate $key in .env (${value.isEmpty ? 'blank' : 'populated'})',
+        () async {
+          File(
+            p.join(tempDir.path, '.env'),
+          ).writeAsStringSync('${file}export $key = $value\n');
+          final result = await runCli(
+            [
+              ...args,
+              if (key == 'RAYGUN_API_KEY') '--comment=release file-key',
+            ],
+            response: 'success',
+            environment: {
+              if (value.isEmpty) 'CLI_TEST_EXPECT_APP_ID': 'file-app',
+              if (key == 'RAYGUN_APP_ID') 'CLI_TEST_EXPECT_APP_ID': value,
+            },
+          );
+          final output = '${result.stdout}${result.stderr}';
+          expect(result.exitCode, 2, reason: output);
+          expect(output, contains('Define $key only once'));
+          expect(output, isNot(contains('TEST REQUEST:')));
+          expect(
+            output,
+            isNot(contains(RegExp(r'file-key|file-app|next-key|next-app'))),
+          );
+        },
+      );
+    }
+
+    for (final (name, options, env, file, appId, key) in [
+      (
+        'explicit ID overrides configured keys',
+        ['--app-id=cli-app'],
+        {...envApp, ...envKey},
+        fileKey,
+        'cli-app',
+        null,
+      ),
+      (
+        'explicit key overrides configured IDs',
+        ['--api-key=cli-key'],
+        envApp,
+        fileApp,
+        null,
+        'cli-key',
+      ),
+      (
+        'identical repeated IDs still override configured keys',
+        ['--app-id=cli-app', '--app-id', 'cli-app'],
+        envKey,
+        fileKey,
+        'cli-app',
+        null,
+      ),
+      (
+        'environment ID overrides file ID',
+        <String>[],
+        envApp,
+        fileApp,
+        'env-app',
+        null,
+      ),
+      (
+        'blank values fall through to file ID',
+        ['--app-id= ', '--api-key='],
+        {'RAYGUN_APP_ID': ' ', 'RAYGUN_API_KEY': ' '},
+        '${fileApp}RAYGUN_API_KEY=\n',
+        'file-app',
+        null,
+      ),
+      (
+        'environment key wins over both IDs',
+        <String>[],
+        {...envApp, ...envKey},
+        fileApp,
+        null,
+        'env-key',
+      ),
+      (
+        'file key wins over environment ID',
+        <String>[],
+        envApp,
+        fileKey,
+        null,
+        'file-key',
+      ),
+      (
+        'file key wins over file ID',
+        <String>[],
+        <String, String>{},
+        '$fileApp$fileKey',
+        null,
+        'file-key',
+      ),
+    ]) {
+      test(name, () async {
+        File(p.join(tempDir.path, '.env')).writeAsStringSync(file);
+        final result = await runCli(
+          [...args, ...options],
+          response: 'success',
+          environment: {
+            ...env,
+            'CLI_TEST_EXPECT_TOKEN': 'test-token',
+            'CLI_TEST_EXPECT_APP_ID': ?appId,
+            'CLI_TEST_EXPECT_KEY': ?key,
+          },
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+        expect('TEST REQUEST: POST'.allMatches(output), hasLength(1));
+        expect(
+          output,
+          contains('Resolved ${appId != null ? 'app-id' : 'api-key'} from'),
+        );
+        expect(
+          output,
+          isNot(contains(RegExp(r'test-token|(?:cli|env|file)-(?:key|app)'))),
+        );
+      });
+    }
+
+    for (final (name, options, env, diagnostic) in [
+      (
+        'both explicit targets',
+        ['--app-id=cli-app', '--api-key=cli-key'],
+        envKey,
+        '--api-key',
+      ),
+      (
+        'a repeated ID hiding a conflict',
+        ['--app-id=cli-app', '--api-key=cli-key', '--app-id='],
+        envKey,
+        '--app-id',
+      ),
+      (
+        'a repeated key falling back to an ID',
+        ['--api-key', 'cli-key', '--api-key', ' '],
+        envApp,
+        '--api-key',
+      ),
+      (
+        'a repeated ID falling back to a key',
+        ['--app-id', 'cli-app', '--app-id='],
+        envKey,
+        '--app-id',
+      ),
+      (
+        'two different API keys',
+        ['--api-key=cli-key', '--api-key=other-key'],
+        envApp,
+        '--api-key',
+      ),
+      ('neither target', <String>[], <String, String>{}, 'RAYGUN_APP_ID'),
+      (
+        'malformed explicit ID with configured key',
+        ['--app-id=bad/path'],
+        envKey,
+        '--app-id',
+      ),
+      (
+        'invalid implicit key with valid ID',
+        <String>[],
+        {...envApp, 'RAYGUN_API_KEY': 'bad/path'},
+        '--api-key',
+      ),
+      (
+        'overridden token in ID',
+        ['--app-id=old-token'],
+        {'RAYGUN_TOKEN': 'old-token'},
+        'Raygun token',
+      ),
+    ]) {
+      test('rejects $name without a request', () async {
+        final result = await runCli(
+          [...args, ...options],
+          response: 'success',
+          environment: env,
+        );
+        final output = '${result.stdout}\n${result.stderr}';
+        expect(result.exitCode, 2, reason: output);
+        expect(output, contains(diagnostic));
+        expect(output, isNot(contains('TEST REQUEST:')));
+        expect(
+          output,
+          isNot(contains(RegExp(r'old-token|test-token|cli-key|bad/path'))),
+        );
+      });
+    }
+
+    for (final (source, id, response) in [
+      ('environment', 'test-key', 'escaped-key'),
+      ('overridden .env', 'prefix-file-key-suffix', 'success'),
+    ]) {
+      test('rejects an app ID containing the $source API key', () async {
+        File(p.join(tempDir.path, '.env')).writeAsStringSync(fileKey);
+        final result = await runCli(
+          [...args.skip(1), '--app-id=$id'],
+          response: response,
+          environment: {'RAYGUN_API_KEY': 'test-key'},
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(output, isNot(contains(RegExp(r'test-key|file-key'))));
+        expect(output, isNot(contains('TEST REQUEST:')));
+        expect(result.exitCode, 2);
+      });
+    }
+
+    for (final (field, secret) in [
+      ('version', 'test-token'),
+      ('comment', 'cli-key'),
+      ('owner-name', 'file-key'),
+      ('email-address', 'env-key'),
+      ('scm-identifier', 'old-token'),
+    ]) {
+      test(
+        'rejects a credential embedded in --$field before logging or sending',
+        () async {
+          File(p.join(tempDir.path, '.env')).writeAsStringSync(fileKey);
+          final result = await runCli(
+            [
+              '-v',
+              'deployments',
+              '--token',
+              'old-token',
+              '--token=test-token',
+              if (field != 'version') '--version=1.2.3',
+              if (secret == 'cli-key')
+                '--api-key=cli-key'
+              else
+                '--app-id=cli-app',
+              '--$field=prefix-$secret-suffix',
+            ],
+            response: 'success',
+            environment: envKey,
+          );
+          final output = '${result.stdout}${result.stderr}';
+          expect(output, isNot(contains(secret)));
+          expect(output, isNot(contains('TEST REQUEST:')));
+          expect(result.exitCode, 2);
+        },
+      );
+    }
+
+    test('rejects a token in metadata without verbose logging', () async {
+      final result = await runCli([
+        ...args.skip(1),
+        '--api-key=cli-key',
+        '--comment=test-token',
+      ], response: 'success');
+      expect(result.exitCode, 2);
+      expect(result.stdout, isNot(contains('TEST REQUEST:')));
+    });
+
+    test('a different confirmed ID fails without retrying by key', () async {
+      final result = await runCli(
+        [...args, '--app-id=cli-app'],
+        response: 'success',
+        environment: {
+          ...envKey,
+          'CLI_TEST_BODY':
+              '{"identifier":"id","version":"1.2.3","applicationIdentifier":"other-app"}',
+        },
+      );
+      expect(result.exitCode, 1, reason: result.stdout);
+      expect(
+        'TEST REQUEST: POST'.allMatches(result.stdout as String),
+        hasLength(1),
+      );
+      expect(result.stdout, contains('different application'));
+      expect(result.stdout, isNot(contains('Deployment created successfully')));
+    });
+  });
+
+  group('E2E: live deployment safeguards', () {
+    const lookup = '/v3/applications/api-key/test-key';
+    const deployments = '/v3/applications/test-app/deployments';
+    const application = '{"identifier":"test-app","apiKey":"test-key"}';
+    for (final (name, path, status, body) in [
+      (
+        'another app',
+        lookup,
+        200,
+        '{"identifier":"other","apiKey":"test-key"}',
+      ),
+      ('missing identifier', lookup, 200, '{"apiKey":"test-key"}'),
+      ('missing key', lookup, 200, '{"identifier":"test-app"}'),
+      (
+        'wrong key',
+        lookup,
+        200,
+        '{"identifier":"test-app","apiKey":"other-key"}',
+      ),
+      ('malformed lookup', lookup, 200, 'not json'),
+      ('access denied', lookup, 403, application),
+      ('error instead of list', deployments, 200, '{"error":"test-key"}'),
+      ('malformed list', deployments, 200, 'not json: test-key'),
+    ]) {
+      test('no writes when preflight returns $name', () async {
+        final requests = <String>[];
+        final client = MockClient((request) async {
+          requests.add('${request.method} ${request.url.path}');
+          if (request.url.path == path) return http.Response(body, status);
+          return http.Response(
+            request.url.path == lookup ? application : '[]',
+            200,
+          );
+        });
+        addTearDown(client.close);
+        await expectLater(
+          checkDeployments(
+            appId: 'test-app',
+            apiKey: 'test-key',
+            token: 'test-token',
+            client: client,
+            runCli: (_, _) => throw StateError('Unexpected deployment'),
+          ),
+          throwsA(
+            isA<TestFailure>().having(
+              (e) => e.toString(),
+              'diagnostic',
+              isNot(contains(RegExp(r'test-key|other-key|test-token'))),
+            ),
+          ),
+        );
+        expect(requests, [
+          'GET $lookup',
+          if (path == deployments) 'GET $deployments',
+        ]);
+      });
+    }
+
+    test(
+      'each live subprocess has just its own target and cleans up',
+      () async {
+        final targets = <List<String>>[];
+        final deleted = <String>[];
+        late String version;
+        final client = MockClient((request) async {
+          if (request.url.path == lookup) {
+            return http.Response(application, 200);
+          }
+          if (request.url.path == deployments) return http.Response('[]', 200);
+          if (request.method == 'DELETE') {
+            deleted.add(version);
+            return http.Response('', 204);
+          }
+          return http.Response(
+            jsonEncode({
+              'identifier': 'deployment-123',
+              'applicationIdentifier': 'test-app',
+              'version': version,
+            }),
+            200,
+          );
+        });
+        addTearDown(client.close);
+        await checkDeployments(
+          appId: 'test-app',
+          apiKey: 'test-key',
+          token: 'test-token',
+          client: client,
+          runCli: (value, env) {
+            version = value;
+            targets.add(env.keys.where((k) => k != 'RAYGUN_TOKEN').toList());
+            return runCli(
+              ['-v', 'deployments', '--version=$version'],
+              response: 'success',
+              environment: {
+                ...env,
+                'CLI_TEST_EXPECT_TOKEN': 'test-token',
+                if (targets.length == 1)
+                  'CLI_TEST_EXPECT_APP_ID': 'test-app'
+                else
+                  'CLI_TEST_EXPECT_KEY': 'test-key',
+              },
+            );
+          },
+        );
+        expect(targets, [
+          ['RAYGUN_APP_ID'],
+          ['RAYGUN_API_KEY'],
+        ]);
+        expect(deleted.toSet(), hasLength(2));
+      },
+    );
+  });
+
   group('E2E: targets and confirmations', () {
     for (final name in [
       'sourcemap',
@@ -494,7 +899,7 @@ void main() {
       for (final value in ['first/../second', 'first?x', 'first%2Fsecond']) {
         test('$name rejects a malformed $option ($value)', () async {
           final result = await runCli([
-            ...invocations[name]!,
+            ...invocations[name]!.where((arg) => !arg.startsWith('--$option=')),
             '--$option=$value',
           ], response: 'success');
           expect(result.exitCode, 2, reason: result.stdout);
