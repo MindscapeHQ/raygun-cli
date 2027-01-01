@@ -51,6 +51,14 @@ class Deployments {
         'Empty or whitespace-only values are treated as missing.',
       );
     }
+    if (appId != null) {
+      for (final candidate in ConfigProp.apiKey.allValues(command)) {
+        final key = candidate?.trim();
+        if (key != null && key.isNotEmpty && appId.contains(key)) {
+          throw const UsageException('--app-id contains a Raygun API key');
+        }
+      }
+    }
     final token = ConfigProp.token.load(command, verbose: verbose);
 
     validateDeploymentMetadata(

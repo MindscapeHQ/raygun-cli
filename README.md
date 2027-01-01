@@ -477,9 +477,9 @@ before `deployments` to see the selected setting without printing its value.
 
 Pass each target flag only once. Repeating a flag with a different value,
 including a blank, exits with `2` before any request. Identical repeats work.
-The CLI also exits with `2` before logging or sending deployment metadata if
-any field contains a token or API key from the arguments, environment or
-`.env` file, even when another value overrides that credential.
+The CLI also exits with `2` before logging or sending an application ID or
+deployment metadata that contains a token or API key. It checks credentials
+from the arguments, environment and `.env` file, including overridden values.
 
 On success, the CLI prints the deployment identifier and exits with `0`.
 If a request fails, the CLI doesn't retry with the other identifier.
@@ -508,9 +508,10 @@ From the repository root, run:
 RAYGUN_LIVE_DEPLOYMENTS=1 dart test integration_test/deployments_live_test.dart
 ```
 
-Before either write, the test looks up the application by API key and stops
-if it can't confirm the expected ID or read deployments. It runs the CLI once
-with only the ID and once with only the key as the target.
+Before either write, the test looks up the application by API key. It stops
+unless the lookup confirms both the expected ID and API key and the deployments
+endpoint returns a JSON array. An empty array is valid. The test runs the CLI
+once with only the ID and once with only the key as the target.
 The test reads each deployment back and deletes it only if the application ID,
 deployment ID and unique version match. If the test stops before cleanup, use
 the version printed by the test to find the record in Raygun.

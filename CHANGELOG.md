@@ -3,8 +3,9 @@
 - Record deployments with `--app-id` or `RAYGUN_APP_ID`. Existing `--api-key`
   and `RAYGUN_API_KEY` configurations still work. Without an explicit target,
   the CLI uses the configured API key first, then the application ID.
-- Reject conflicting repeated deployment targets and deployment metadata that
-  contains a configured token or API key before logging it or sending a request.
+- Reject conflicting repeated deployment targets. Check application IDs and
+  deployment metadata for configured tokens and API keys before logging or
+  sending them.
 - Reject duplicate `RAYGUN_TOKEN`, `RAYGUN_API_KEY` or `RAYGUN_APP_ID`
   definitions in config files, including blank values.
 - Omit unknown option names from errors and keep overridden tokens out of

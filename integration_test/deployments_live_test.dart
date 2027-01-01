@@ -79,24 +79,29 @@ Future<void> checkDeployments({
     return response;
   }
 
-  Future<Map<String, dynamic>> readObject(Uri uri, String description) async {
+  Future<T> readJson<T>(Uri uri, String description) async {
     final response = await request('GET', uri, 200);
     try {
-      return decodeResponseObject(utf8.decode(response.bodyBytes));
+      final value = jsonDecode(utf8.decode(response.bodyBytes));
+      if (value is T) return value;
     } on FormatException {
-      fail('Invalid response for $description');
+      // Decoder errors can contain credentials from the response body.
     }
+    fail('Invalid response for $description');
   }
 
   // Verify both targets before the first write, not during cleanup.
-  final application = await readObject(
+  final application = await readJson<Map<String, dynamic>>(
     base.replace(pathSegments: ['v3', 'applications', 'api-key', apiKey]),
     'application lookup',
   );
-  if (application['identifier'] != appId) {
-    fail('The API key does not identify the disposable application.');
+  if (application['identifier'] != appId || application['apiKey'] != apiKey) {
+    fail('The application lookup did not confirm the expected ID and API key.');
   }
-  await request('GET', base.replace(queryParameters: {'count': '1'}), 200);
+  await readJson<List<dynamic>>(
+    base.replace(queryParameters: {'count': '1'}),
+    'deployment list',
+  );
   for (final byId in [true, false]) {
     final route = byId ? 'app-id' : 'api-key';
     final version = 'cli-live-$route-${DateTime.now().microsecondsSinceEpoch}';
@@ -117,7 +122,7 @@ Future<void> checkDeployments({
     final id = match[1]!;
     requirePathSegment('deployment-id', id, token);
     final uri = base.replace(pathSegments: [...base.pathSegments, id]);
-    final deployment = await readObject(uri, version);
+    final deployment = await readJson<Map<String, dynamic>>(uri, version);
     if (deployment['identifier'] != id ||
         deployment['applicationIdentifier'] != appId ||
         deployment['version'] != version) {
