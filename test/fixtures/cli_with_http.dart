@@ -237,7 +237,8 @@ Future<void> main(List<String> arguments) async {
           200,
         );
       }
-      if (request.url.path.endsWith('/symbols/dsym')) {
+      if (arguments.contains('dsym') &&
+          request.url.path.endsWith('/symbols/dsym')) {
         return http.Response(
           '{"Status":"Success","Message":"dSYM files uploaded"}',
           200,
@@ -273,6 +274,10 @@ class _LocalClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     try {
+      final expectedUrl = Platform.environment['CLI_TEST_EXPECT_URL'];
+      if (expectedUrl != null && request.url.toString() != expectedUrl) {
+        throw StateError('Unexpected upload URL');
+      }
       return await client.send(_ForwardedRequest(request, uri, scenario));
     } finally {
       if (!finished.isCompleted) finished.complete();
