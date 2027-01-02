@@ -14,6 +14,7 @@ final List<RaygunCommand> commands = [
   deploymentsCommand,
   proguardCommand,
   dsymCommand,
+  breakpadCommand,
 ];
 
 ArgParser buildParser() {
@@ -51,7 +52,13 @@ void printUsage(ArgParser argParser) {
   print('');
   print('Commands:');
   for (final command in argParser.commands.keys) {
-    print('  $command');
+    if (command == breakpadCommand.name) {
+      print(
+        '  $command    Upload Breakpad .sym, portable PDB or Windows PDB files',
+      );
+    } else {
+      print('  $command');
+    }
   }
   print('');
 }
@@ -79,7 +86,7 @@ Future<void> main(List<String> arguments) async {
     );
     if (e.argumentName == '--external-access-token') {
       print(
-        'ProGuard and dSYM uploads now require a personal access token with '
+        'ProGuard, dSYM and Breakpad uploads require a personal access token with '
         'cr.symbols:write. Use --token or RAYGUN_TOKEN instead.',
       );
     }
@@ -135,6 +142,7 @@ Future<void> main(List<String> arguments) async {
       deploymentsCommand.api.httpClient,
       proguardCommand.api.httpClient,
       dsymCommand.api.httpClient,
+      breakpadCommand.api.httpClient,
     ]) {
       client.close();
     }

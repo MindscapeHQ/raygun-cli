@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../integration_test/breakpad_live_test.dart' show checkBreakpad;
 import '../integration_test/deployments_live_test.dart' show checkDeployments;
 
 void main() {
@@ -109,6 +110,12 @@ void main() {
       '--token=test-token',
       '--path=dsym.zip',
     ],
+    'breakpad': [
+      'breakpad',
+      '--app-id=test-app',
+      '--token=test-token',
+      '--path=app.sym',
+    ],
   };
 
   setUp(() {
@@ -118,6 +125,7 @@ void main() {
       'app.symbols',
       'mapping.txt',
       'dsym.zip',
+      'app.sym',
       'build/web/main.dart.js.map',
     ]) {
       File(p.join(tempDir.path, name))
@@ -296,7 +304,13 @@ void main() {
       );
     }
 
-    for (final name in ['proguard', 'dsym', 'deployments', 'symbols list']) {
+    for (final name in [
+      'proguard',
+      'dsym',
+      'breakpad',
+      'deployments',
+      'symbols list',
+    ]) {
       test('$name rejects a redirect without following it', () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         addTearDown(() => server.close(force: true));
@@ -485,6 +499,311 @@ void main() {
 
     expect(result.stdout, contains('Missing "--path"'));
     expect(result.exitCode, 2);
+  });
+
+  group('E2E: breakpad', () {
+    for (final (name, args) in [
+      (
+        'different apps',
+        ['--app-id', 'other', '--app-id=test-app', '--path=app.sym'],
+      ),
+      ('cleared target', ['--app-id=other', '--app-id=', '--path=app.sym']),
+      ('different paths', ['--path=other.pdb', '--path', 'app.sym']),
+    ]) {
+      test('rejects $name before selecting a file or target', () async {
+        final result = await runCli(
+          ['breakpad', '--token=test-token', ...args],
+          response: 'success',
+          environment: {'RAYGUN_APP_ID': 'test-app'},
+        );
+        expect(result.exitCode, 2);
+        expect(result.stdout, contains('Conflicting values'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    test('allows identical repeated upload options', () async {
+      final result = await runCli([
+        ...invocations['breakpad']!,
+        '--path',
+        'app.sym',
+        '--app-id',
+        'test-app',
+      ], response: 'success');
+      expect(result.exitCode, 0, reason: result.stdout);
+      expect('TEST REQUEST: POST'.allMatches(result.stdout), hasLength(1));
+    });
+
+    for (final (option, value) in [
+      ('path', 'test-token.sym'),
+      ('path', 'missing-test-token.pdb'),
+      ('path', 'env-key.sym'),
+      ('path', 'old-token.pdb'),
+      ('path', 'file-token/missing.sym'),
+      ('app-id', 'env-key'),
+      ('app-id', 'prefix-file-key'),
+    ]) {
+      test('keeps credentials out of $option: $value', () async {
+        File(p.join(tempDir.path, '.env')).writeAsStringSync(
+          'RAYGUN_API_KEY=file-key\nRAYGUN_TOKEN=file-token\n',
+        );
+        if (option == 'path' && !value.contains('missing')) {
+          File(p.join(tempDir.path, value)).writeAsStringSync('data');
+        }
+        final result = await runCli(
+          [
+            '-v',
+            'breakpad',
+            '--token',
+            'old-token',
+            '--token=test-token',
+            if (option == 'path') '--app-id=test-app' else '--path=app.sym',
+            '--$option=$value',
+          ],
+          response: 'success',
+          environment: {'RAYGUN_API_KEY': 'env-key'},
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(
+          output,
+          isNot(
+            contains(
+              RegExp('test-token|old-token|file-token|env-key|file-key'),
+            ),
+          ),
+        );
+        expect(output, isNot(contains('TEST REQUEST:')));
+        expect(result.exitCode, 2);
+      });
+    }
+
+    test(
+      'live preflight rejects oversized final sample before any upload',
+      () async {
+        final sym = File(p.join(tempDir.path, 'app.sym'))
+          ..writeAsStringSync('MODULE sample');
+        final portable = File(p.join(tempDir.path, 'portable.pdb'))
+          ..writeAsStringSync('BSJB');
+        final windows = File(p.join(tempDir.path, 'windows.pdb'))
+          ..writeAsStringSync('Microsoft C/C++ MSF 7.00');
+        final calls = <String>[];
+        Future<void> runSamples() => checkBreakpad(
+          cwd: tempDir,
+          settings: {
+            'RAYGUN_LIVE_APP_ID': 'test-app',
+            'RAYGUN_LIVE_TOKEN': 'test-token',
+            'RAYGUN_LIVE_SYM': sym.path,
+            'RAYGUN_LIVE_PORTABLE_PDB': portable.path,
+            'RAYGUN_LIVE_WINDOWS_PDB': windows.path,
+          },
+          runCli: (path, env) async {
+            calls.add(path);
+            if (p.basename(path) == 'invalid.sym') {
+              return ProcessResult(
+                0,
+                1,
+                'Error uploading Breakpad file: 200',
+                '',
+              );
+            }
+            return ProcessResult(0, 0, '', '');
+          },
+        );
+        await runSamples();
+        expect(calls, [
+          sym.path,
+          portable.path,
+          windows.path,
+          p.join(tempDir.path, 'invalid.sym'),
+        ]);
+        calls.clear();
+        final handle = windows.openSync(mode: FileMode.append);
+        try {
+          handle.truncateSync(2_001_000_000 - 1);
+        } finally {
+          handle.closeSync();
+        }
+        await expectLater(runSamples(), throwsA(isA<TestFailure>()));
+        expect(calls, isEmpty);
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
+      'advertises both formats and shows help before loading config',
+      () async {
+        final usage = await runCli(['--help']);
+        expect(usage.stdout, contains('breakpad'));
+        expect(usage.stdout, contains('PDB'));
+        final result = await runCli([
+          '--config-file=missing.env',
+          'breakpad',
+          '-h',
+        ]);
+        expect(result.exitCode, 0);
+        for (final text in [
+          '.sym',
+          '.pdb',
+          'cr.symbols:write',
+          'RAYGUN_TOKEN',
+          'RAYGUN_APP_ID',
+        ]) {
+          expect(result.stdout, contains(text));
+        }
+      },
+    );
+
+    for (final path in ['app.pdb.zip', 'app.symbols', 'empty.sym']) {
+      test('rejects $path before HTTP', () async {
+        if (path == 'empty.sym') File(p.join(tempDir.path, path)).createSync();
+        if (path == 'app.pdb.zip') {
+          File(p.join(tempDir.path, path)).writeAsStringSync('data');
+        }
+        final result = await runCli([
+          ...invocations['breakpad']!.take(3),
+          '--path=$path',
+        ], response: 'success');
+        expect(result.exitCode, 2);
+        expect(result.stdout, contains(path == 'empty.sym' ? 'empty' : '.pdb'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      });
+    }
+
+    test(
+      'counts multipart overhead towards the 2,001 MB request limit',
+      () async {
+        final file = File(
+          p.join(tempDir.path, 'app.sym'),
+        ).openSync(mode: FileMode.write);
+        try {
+          file.truncateSync(2001000000 - 1);
+        } finally {
+          file.closeSync();
+        }
+        final result = await runCli(
+          invocations['breakpad']!,
+          response: 'headers-only',
+        );
+        expect(result.exitCode, 2);
+        expect(result.stdout, contains('too large'));
+        expect(result.stdout, isNot(contains('TEST REQUEST:')));
+      },
+      skip: Platform.isWindows, // Use a sparse file, not a 2 GB allocation.
+    );
+
+    test(
+      'uploads a binary PDB with its basename and configured credentials',
+      () async {
+        final path = p.join('build', 'Demo App.PDB');
+        const bytes = [0, 255, 128, 13, 10, 65];
+        File(p.join(tempDir.path, path)).writeAsBytesSync(bytes);
+        File(
+          p.join(tempDir.path, '.env'),
+        ).writeAsStringSync('RAYGUN_APP_ID=pdb-app\n');
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final bodies = <String>[];
+        server.listen((request) async {
+          expect(request.method, 'POST');
+          expect(request.headers.value('Authorization'), 'Bearer test-token');
+          bodies.add(await latin1.decoder.bind(request).join());
+          request.response.write('{"Status":"Success","Message":"Uploaded"}');
+          await request.response.close();
+        });
+        final result = await runCli(
+          ['breakpad', '--path', path],
+          response: 'success',
+          environment: {
+            'RAYGUN_TOKEN': 'test-token',
+            'CLI_TEST_EXPECT_URL':
+                'https://api.raygun.com/v3/applications/pdb-app/symbols/breakpad',
+            'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}',
+          },
+        );
+        expect(result.exitCode, 0, reason: result.stdout);
+        expect(
+          bodies.single,
+          contains('name="SymbolFile"; filename="Demo App.PDB"'),
+        );
+        expect(
+          bodies.single,
+          contains('\r\n\r\n${latin1.decode(bytes)}\r\n--'),
+        );
+        expect(
+          'content-disposition:'.allMatches(bodies.single.toLowerCase()),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'explains a lost connection without inventing a status or retrying',
+      () async {
+        final result = await runCli(
+          invocations['breakpad']!,
+          response: 'connection',
+        );
+        expect(result.exitCode, 1);
+        expect('TEST REQUEST: POST'.allMatches(result.stdout), hasLength(1));
+        expect(result.stdout, contains('not confirmed'));
+        expect(result.stdout, contains('credentials'));
+        expect(result.stdout, isNot(contains('413')));
+      },
+    );
+
+    for (final name in ['breakpad', 'dsym']) {
+      test('$name rejects contradictory duplicate status keys', () async {
+        final result = await runCli(
+          invocations[name]!,
+          response: 'success',
+          environment: {
+            'CLI_TEST_BODY':
+                r'{"Status":"Failure","Message":"denied","St\u0061tus":"Success"}',
+          },
+        );
+        expect(result.exitCode, 1);
+        expect(result.stdout, isNot(contains('Success uploading')));
+      });
+    }
+
+    test('allows nested status fields and quoted keys in a message', () async {
+      final result = await runCli(
+        invocations['breakpad']!,
+        response: 'success',
+        environment: {
+          'CLI_TEST_BODY':
+              r'{"Status":"Success","Message":"\"Status\": ok","extra":[{"Status":"ok"}]}',
+        },
+      );
+      expect(result.exitCode, 0, reason: result.stdout);
+    });
+
+    for (final (name, body) in [
+      ('failure', '{"Status":"Failure","Message":"Invalid symbols"}'),
+      ('error', r'{"Status":"Error","Message":"test\u002dtoken"}'),
+      ('duplicate message', '{"Status":"Success","Message":42,"Message":"ok"}'),
+      ('unknown status', '{"Status":"OK","Message":"Uploaded"}'),
+      ('incomplete confirmation', '{"Status":"Success"}'),
+      ('invalid message', '{"Status":"Success","Message":42}'),
+      ('malformed JSON', 'not JSON: test-token'),
+    ]) {
+      test('fails safely on HTTP 200 with $name', () async {
+        final result = await runCli(
+          invocations['breakpad']!,
+          response: 'success',
+          environment: {'CLI_TEST_BODY': body},
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(result.exitCode, 1, reason: output);
+        expect('TEST REQUEST: POST'.allMatches(output), hasLength(1));
+        if (name == 'failure') expect(output, contains('Invalid symbols'));
+        expect(output, isNot(contains('Success uploading')));
+        expect(
+          output.replaceAll(r'\u002d', '-'),
+          isNot(contains('test-token')),
+        );
+      });
+    }
   });
 
   group('E2E: deployment targets', () {
@@ -912,6 +1231,7 @@ void main() {
 
     for (final name in [
       'dsym',
+      'breakpad',
       'sourcemap',
       'flutter sourcemap',
       'bulk sourcemap',
@@ -1020,6 +1340,11 @@ void main() {
 
       for (final (response, diagnostic) in [
         ('401', '401'),
+        if (entry.key == 'breakpad') ...[
+          ('403', '403'),
+          ('404', '404'),
+          ('413', 'too large'),
+        ],
         if (entry.key == 'proguard') ...[
           ('proguard-duplicate', 'File 1.2.3 already exists'),
           ('proguard-extension', 'File must have .txt extension'),
@@ -1040,7 +1365,7 @@ void main() {
           expect(result.stdout, contains('TEST REQUEST:'));
           expect(result.stdout, contains(diagnostic));
           if (response == '401' &&
-              const {'proguard', 'dsym'}.contains(entry.key)) {
+              const {'proguard', 'dsym', 'breakpad'}.contains(entry.key)) {
             expect(result.stdout, contains('Unauthorized'));
           }
           expect(result.stdout, isNot(contains('Usage: raygun-cli')));
@@ -1152,6 +1477,7 @@ void main() {
         'deployments',
         'proguard',
         'dsym',
+        'breakpad',
       ])
         (name, 'stream-error'),
       ('symbols upload', 'stream-error-created'),
@@ -1388,6 +1714,39 @@ void main() {
   }
 
   group('E2E: natural process termination', () {
+    test(
+      'breakpad explains a connection closed during an early rejection',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        var requests = 0;
+        server.listen((socket) async {
+          requests++;
+          await for (final _ in socket) {
+            socket.write(
+              'HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+            );
+            await socket.flush();
+            socket.destroy();
+            break;
+          }
+        });
+        final file = File(
+          p.join(tempDir.path, 'app.sym'),
+        ).openSync(mode: FileMode.write);
+        file.truncateSync(16 * 1024 * 1024);
+        file.closeSync();
+        final result = await runCli(
+          invocations['breakpad']!,
+          response: 'success',
+          environment: {'CLI_TEST_SERVER': 'http://127.0.0.1:${server.port}'},
+        );
+        expect(result.exitCode, 1);
+        expect(requests, 1);
+        expect(result.stdout, contains('too large'), reason: result.stdout);
+      },
+    );
+
     for (final (name, status) in [
       ('symbols list', 401),
       ('symbols delete', 404),
@@ -1533,7 +1892,7 @@ void main() {
   });
 
   group('E2E: configuration error boundaries', () {
-    for (final name in ['proguard', 'dsym']) {
+    for (final name in ['proguard', 'dsym', 'breakpad']) {
       final args = invocations[name]!.where(
         (arg) => !arg.startsWith('--token='),
       );
@@ -1576,7 +1935,7 @@ void main() {
 
       test('$name rejects an app ID that changes the upload target', () async {
         final result = await runCli([
-          ...invocations[name]!,
+          ...invocations[name]!.where((arg) => !arg.startsWith('--app-id=')),
           '--app-id=other?overwrite=true',
         ], response: 'success');
         expect(result.exitCode, 2, reason: result.stdout);
@@ -1686,6 +2045,7 @@ void main() {
     for (final (filename, name) in [
       ('.env', 'symbols list'),
       ('mapping.txt', 'proguard'),
+      ('app.sym', 'breakpad'),
     ]) {
       test(
         'rejects a named pipe at $filename without waiting for a writer',

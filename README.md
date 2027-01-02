@@ -367,8 +367,8 @@ raygun-cli dsym --app-id=APP_ID --path=app.dSYM.zip
 ```
 
 The upload succeeds only when Raygun returns HTTP 200 with `Status` set to
-`Success` and a string `Message`.
-If Raygun rejects the archive, the CLI exits with `1` even on HTTP 200.
+`Success` and a string `Message`. If Raygun rejects the archive or returns
+duplicate JSON keys, the CLI exits with `1` even on HTTP 200.
 
 Example outputs:
 
@@ -384,6 +384,34 @@ Uploading: <somewhere>/invalid.zip
 Error uploading dSYM file: 200
 No dSYM file found
 ```
+
+##### Breakpad and PDB
+
+Use `breakpad` to upload one Breakpad `.sym` file, portable PDB or Windows PDB.
+Set `RAYGUN_APP_ID` and `RAYGUN_TOKEN` or pass `--app-id` and `--token`.
+The personal access token needs `cr.symbols:write`.
+
+```sh
+raygun-cli breakpad --path=app.sym
+raygun-cli breakpad --path=app.pdb
+```
+
+Upload the file directly, without a ZIP archive, `--version` or `--overwrite`.
+For Flutter `.symbols` files, use `symbols upload` instead.
+
+If you repeat `--app-id` or `--path`, the values for that option must match.
+Keep tokens and API keys out of the application ID and file path. The CLI
+checks both for configured credentials before it opens the file.
+
+The CLI checks that the file is readable, nonempty and has a `.sym` or `.pdb`
+extension (case-insensitive). The entire multipart request, including the
+filename and form headers, must fit within 2,001 MB. Local validation failures
+exit with `2` before upload. Raygun checks the file contents.
+
+The CLI exits with `1` if Raygun rejects the file or returns an ambiguous
+confirmation, such as duplicate `Status` keys, even on HTTP 200. If the
+connection closes before confirmation, check the file size, credentials and
+network connection. The CLI doesn't retry the upload automatically.
 
 #### Flutter obfuscation symbols
 
@@ -491,6 +519,23 @@ If a request fails, the CLI doesn't retry with the other identifier.
 | HTTP 404 | `1` | Check the selected application ID or API key and your access to the application. |
 
 ## Development
+
+### Testing Breakpad and PDB uploads against Raygun
+
+Use a **disposable application** and samples without private data. The test
+checks all three sample headers and multipart request sizes before the first
+upload. It then uploads the samples and checks that Raygun rejects an invalid file.
+The API has no documented delete operation for these uploads. Assume the
+symbols will remain in Raygun.
+
+Set `RAYGUN_LIVE_APP_ID` and `RAYGUN_LIVE_TOKEN` (with `cr.symbols:write`)
+in the environment. Set `RAYGUN_LIVE_SYM`, `RAYGUN_LIVE_PORTABLE_PDB` and
+`RAYGUN_LIVE_WINDOWS_PDB` to the paths of the corresponding sample files.
+From the repository root, run:
+
+```sh
+RAYGUN_LIVE_BREAKPAD=1 dart test integration_test/breakpad_live_test.dart
+```
 
 ### Testing deployments against Raygun
 

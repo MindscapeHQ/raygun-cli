@@ -55,6 +55,12 @@ Future<void> main(List<String> arguments) async {
   await http.runWithClient(() => cli.main(arguments), () {
     final server = Platform.environment['CLI_TEST_SERVER'];
     if (server != null) return _LocalClient(Uri.parse(server));
+    if (scenario == 'headers-only') {
+      return MockClient.streaming((request, body) async {
+        print('TEST REQUEST: ${request.method}');
+        return http.StreamedResponse(const Stream.empty(), 413);
+      });
+    }
     if (scenario == 'stream-error' || scenario == 'stream-error-created') {
       return MockClient.streaming((request, body) async {
         await body.drain<void>();
@@ -224,7 +230,15 @@ Future<void> main(List<String> arguments) async {
       if (request.method == 'GET') {
         return http.Response('[]', 200);
       }
-      if (request.url.path.endsWith('/symbols/dsym')) {
+      if (request.url.toString() ==
+          'https://api.raygun.com/v3/applications/test-app/symbols/breakpad') {
+        return http.Response(
+          '{"Status":"Success","Message":"Symbol file uploaded"}',
+          200,
+        );
+      }
+      if (arguments.contains('dsym') &&
+          request.url.path.endsWith('/symbols/dsym')) {
         return http.Response(
           '{"Status":"Success","Message":"dSYM files uploaded"}',
           200,
@@ -260,6 +274,10 @@ class _LocalClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     try {
+      final expectedUrl = Platform.environment['CLI_TEST_EXPECT_URL'];
+      if (expectedUrl != null && request.url.toString() != expectedUrl) {
+        throw StateError('Unexpected upload URL');
+      }
       return await client.send(_ForwardedRequest(request, uri, scenario));
     } finally {
       if (!finished.isCompleted) finished.complete();

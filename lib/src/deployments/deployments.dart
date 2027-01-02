@@ -24,12 +24,8 @@ class Deployments {
     final comment = command.option('comment');
     final scmIdentifier = command.option('scm-identifier');
     final scmType = command.option('scm-type');
-    for (final target in [ConfigProp.appId, ConfigProp.apiKey]) {
-      final selected = command.option(target.name);
-      if (target.argumentValues(command).any((value) => value != selected)) {
-        throw UsageException('Conflicting values for --${target.name}');
-      }
-    }
+    requireConsistentOption(command, 'app-id');
+    requireConsistentOption(command, 'api-key');
     final explicitId = command.option('app-id')?.trim().isNotEmpty ?? false;
     if (explicitId && (command.option('api-key')?.trim().isNotEmpty ?? false)) {
       throw const UsageException(
@@ -52,21 +48,20 @@ class Deployments {
       );
     }
     if (appId != null) {
-      for (final candidate in ConfigProp.apiKey.allValues(command)) {
-        final key = candidate?.trim();
-        if (key != null && key.isNotEmpty && appId.contains(key)) {
-          throw const UsageException('--app-id contains a Raygun API key');
-        }
-      }
+      rejectCredentials('--app-id', [
+        appId,
+      ], ConfigProp.apiKey.allValues(command));
     }
     final token = ConfigProp.token.load(command, verbose: verbose);
 
-    validateDeploymentMetadata(
-      [version, ownerName, emailAddress, comment, scmIdentifier, scmType],
-      ConfigProp.token
-          .allValues(command)
-          .followedBy(ConfigProp.apiKey.allValues(command)),
-    );
+    rejectCredentials('Deployment metadata', [
+      version,
+      ownerName,
+      emailAddress,
+      comment,
+      scmIdentifier,
+      scmType,
+    ], ConfigProp.credentials(command));
 
     if (verbose) {
       print('version: $version');

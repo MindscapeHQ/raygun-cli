@@ -14,6 +14,43 @@ class UsageException implements Exception {
 
 final _optionPrefix = RegExp(r'^-(?:-|[a-zA-Z])');
 
+/// Includes earlier occurrences that ArgResults.option would discard.
+Iterable<String> optionValues(ArgResults args, String name) sync* {
+  final flag = '--$name';
+  final argv = args.arguments;
+  for (var i = 0; i < argv.length; i++) {
+    final arg = argv[i];
+    if (arg == flag && i + 1 < argv.length) {
+      yield argv[i + 1];
+    } else if (arg.startsWith('$flag=')) {
+      yield arg.substring(flag.length + 1);
+    }
+  }
+}
+
+/// Reject conflicting selectors before a blank value can trigger a fallback.
+void requireConsistentOption(ArgResults args, String name) {
+  final selected = args.option(name);
+  if (optionValues(args, name).any((value) => value != selected)) {
+    throw UsageException('Conflicting values for --$name');
+  }
+}
+
+/// Reject credentials before logging or sending user-supplied metadata.
+void rejectCredentials(
+  String label,
+  Iterable<String?> fields,
+  Iterable<String?> credentials,
+) {
+  for (final credential in credentials) {
+    final secret = credential?.trim();
+    if (secret == null || secret.isEmpty) continue;
+    if (fields.any((field) => field?.contains(secret) ?? false)) {
+      throw UsageException('$label contains a Raygun token or API key');
+    }
+  }
+}
+
 /// Identifiers become part of the URL and can appear in proxy logs.
 void rejectTokenInIdentifier(String value, String? token) {
   final candidate = token?.trim();

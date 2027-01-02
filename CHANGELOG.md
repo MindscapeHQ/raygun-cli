@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Upload Breakpad `.sym`, portable PDB and Windows PDB files with
+  `raygun-cli breakpad --path=<file>`. The command requires a personal access
+  token with `cr.symbols:write` and an application ID. It rejects conflicting
+  `--path` or `--app-id` values and configured credentials in either option.
+- Reject duplicate JSON keys in dSYM and Breakpad upload confirmations. Report
+  interrupted uploads without guessing the HTTP status or retrying the request.
 - Record deployments with `--app-id` or `RAYGUN_APP_ID`. Existing `--api-key`
   and `RAYGUN_API_KEY` configurations still work. Without an explicit target,
   the CLI uses the configured API key first, then the application ID.
