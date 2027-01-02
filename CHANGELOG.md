@@ -1,67 +1,64 @@
-## Unreleased
+## 3.0.0
+
+See the [2.x to 3.0 migration guide](MIGRATION.md) before upgrading CI jobs
+or Dart integrations.
+
+### Breaking changes
+
+- `proguard` and `dsym` use Raygun API v3. Replace `--external-access-token`
+  with a personal access token scoped to `cr.symbols:write`. Supply it through
+  `RAYGUN_TOKEN` or `--token`. The old flag now exits with `2`.
+- All commands exit with `0` for success, help or version output, `1` for
+  operation failures or unexpected errors, and `2` for invalid input or
+  configuration. Partial bulk uploads exit with `1`.
+- Dart command methods `execute()` now return `Future<bool>` instead of
+  terminating the process. Invalid input throws `UsageException`. Callers of
+  `uploadProguardMapping()` and `uploadDsym()` must use `token:` instead of
+  `externalAccessToken:`.
+- The CLI rejects duplicate Raygun settings in `.env`, conflicting deployment
+  targets, misplaced `--version` flags, unexpected positional arguments,
+  incompatible `symbols` and `sourcemap` options, and the unused `--src` flag.
+  Use `--name=value` for values that look like options.
+
+### New commands and options
 
 - Upload Breakpad `.sym`, portable PDB and Windows PDB files with
-  `raygun-cli breakpad --path=<file>`. The command requires a personal access
-  token with `cr.symbols:write` and an application ID. It rejects conflicting
-  `--path` or `--app-id` values and configured credentials in either option.
-- Reject duplicate JSON keys in dSYM and Breakpad upload confirmations. Report
-  interrupted uploads without guessing the HTTP status or retrying the request.
-- Record deployments with `--app-id` or `RAYGUN_APP_ID`. Existing `--api-key`
-  and `RAYGUN_API_KEY` configurations still work. Without an explicit target,
-  the CLI uses the configured API key first, then the application ID.
-- Reject conflicting repeated deployment targets. Check application IDs and
-  deployment metadata for configured tokens and API keys before logging or
-  sending them.
-- Reject duplicate `RAYGUN_TOKEN`, `RAYGUN_API_KEY` or `RAYGUN_APP_ID`
-  definitions in config files, including blank values.
-- Omit unknown option names from errors and keep overridden tokens out of
-  request URLs.
-- Release shared HTTP connections after failed Flutter symbol lists and deletes.
-- Reject invalid HTTP(S) hosts and repeated bulk sourcemap URLs before upload.
-- Fail if Raygun confirms a different application, file, version or script URI
-  than the one requested.
-- Reject incompatible `symbols` and `sourcemap` options, named pipes as input
-  files, and symbolic links in bulk sourcemap ZIPs created on macOS.
-- Follow symlinks before resolving `..` in Unix config paths. Fall back to
-  `USERPROFILE` when `HOME` is blank.
-- Cancel stalled requests without closing a Dart caller's shared HTTP client.
-  Uploads can continue past 15 minutes while data keeps moving. On timeout,
-  the CLI exits with `1` and doesn't retry writes automatically.
-- Reject ambiguous request targets and misplaced global `--version` flags
-  before sending requests. Require complete bulk results and valid fields in
-  sourcemap and Flutter symbol responses before reporting success.
-- Reject HTTP redirects on authenticated requests. Omit parser source excerpts,
-  raw HTTP error bodies and verbose application IDs from diagnostics. Reject
-  request identifiers that contain the bearer token, including `.env` expansions.
-- Clarify which credential flags can use configuration defaults and which
-  sourcemap platforms are available.
-- BREAKING (next major release): `proguard` and `dsym` now use Raygun API v3.
-  Remove `--external-access-token` and supply a personal access token with
-  `cr.symbols:write` via `RAYGUN_TOKEN` or `--token`. The CLI rejects the old
-  flag with exit code `2`. Dart callers of `uploadProguardMapping()` and
-  `uploadDsym()` must replace `externalAccessToken:` with `token:`.
-- BREAKING (next major release): Normalize every command to exit `0` on success
-  or informational output, `1` on operation failures or unexpected errors, and
-  `2` on invalid input or configuration. Partial bulk uploads return `1`.
-  Scripts that distinguish `1` from `2` must update their mappings; zero/nonzero
-  checks remain compatible.
-- BREAKING: Command `execute()` methods now return `Future<bool>` without
-  terminating the process. Invalid local inputs and missing configuration throw
-  `UsageException` instead of returning `false` or calling `exit()`.
-- Reject unexpected positional arguments, missing option values, and malformed
-  bearer tokens without printing credentials. Use `--name=value` for values
-  that look like options.
-- Reject application and symbol IDs that can change the target of `symbols delete`.
-- Honor `proguard --no-overwrite` and reject values attached to the flag.
-  Require a string `Message` as well as `Status: Success` for dSYM uploads.
-- Count each failed file once in bulk sourcemap uploads, even when Raygun
-  reports multiple errors for that file. The CLI still prints every error.
-- Check upload and deployment responses before reporting success, including
-  dSYM rejections that return HTTP 200.
-- Check HTTP(S) URLs consistently across sourcemap uploads. Single-file and
-  Flutter uploads also accept hostless app URIs such as `app:///app.js`.
-- Validate Flutter base URIs before appending `main.dart.js` and handle base
-  paths with or without a trailing slash.
+  `raygun-cli breakpad --path=<file>`. Use an application ID and a personal
+  access token with `cr.symbols:write`.
+- Record deployments with `--app-id` or `RAYGUN_APP_ID`. Existing API-key
+  integrations still work. Without an explicit target, the CLI prefers the
+  configured API key to the application ID.
+
+### Uploads and error handling
+
+- Check that Raygun confirms the requested application, file, version or
+  script URI when the response includes those fields. Reject incomplete bulk
+  results and count failed files separately from individual errors.
+- Treat dSYM and Breakpad rejections as failures even on HTTP 200. Require
+  `Status: Success`, a string `Message` and no duplicate JSON keys. ProGuard
+  requires JSON `true`, honors `--no-overwrite` and rejects flag values.
+- Validate HTTP(S) hosts, reject repeated bulk URLs and symbolic links in ZIP
+  files, and accept absolute app URIs for single-file and Flutter uploads.
+  Flutter base URIs now work with or without a trailing slash.
+- Cancel stalled requests without retrying writes or closing a shared client.
+  Uploads can run longer than 15 minutes while data keeps moving. Release
+  connections after failed Flutter symbol list and delete requests.
+
+### Credentials and configuration
+
+- Reject authenticated redirects, malformed bearer tokens and unsafe URL
+  identifiers. Check for credentials in deployment metadata and Breakpad
+  paths, including credentials overridden by other configuration sources.
+- Omit unknown option names, parser source excerpts, raw HTTP error bodies
+  and verbose application IDs from diagnostics.
+- Reject named pipes as input files. Follow symlinks before resolving `..`
+  in Unix config paths and fall back to `USERPROFILE` when `HOME` is blank.
+
+### Builds and dependencies
+
+- Update the locked versions of `archive` to 4.8.3, `http` to 1.7.0,
+  `build_runner` to 2.17.2 and `test` to 1.34.0. The package still supports
+  Dart 3.11. Building with the committed lockfile requires Dart 3.13 or later.
 
 ## 2.1.0
 

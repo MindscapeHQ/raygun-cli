@@ -6,7 +6,7 @@ import 'package:raygun_cli/src/config_file.dart';
 import 'package:raygun_cli/src/core/command_input.dart';
 import 'package:raygun_cli/src/core/raygun_command.dart';
 
-const String version = '2.1.0';
+const String version = '3.0.0';
 
 final List<RaygunCommand> commands = [
   sourcemapCommand,
