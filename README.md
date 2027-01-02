@@ -6,8 +6,9 @@
 Upload source maps and debug symbols to [Raygun](https://raygun.com) and
 record deployments from your build pipeline.
 
-**Upgrading from 2.x?** Read the [3.0 migration guide](MIGRATION.md) for
-changes to ProGuard and dSYM credentials, exit codes and the Dart API.
+**Upgrading from 2.x?** Use the [3.0 migration guide](MIGRATION.md) to check
+saved verbose logs, deployment targets, native upload credentials, exit codes
+and Dart integrations.
 
 ### Install
 
@@ -16,10 +17,19 @@ which version your shell uses.
 
 #### Install a binary
 
-Download the Linux, macOS or Windows ZIP from
-[GitHub Releases](https://github.com/MindscapeHQ/raygun-cli/releases).
+Download the ZIP for your operating system and processor from
+[GitHub Releases](https://github.com/MindscapeHQ/raygun-cli/releases):
+
+| Archive | Processor |
+| --- | --- |
+| `raygun-cli-linux.zip` | x86-64 |
+| `raygun-cli-macos.zip` | ARM64 (Apple silicon) |
+| `raygun-cli-windows.zip` | x86-64 |
+
 Extract the archive and put `raygun-cli` (`raygun-cli.exe` on Windows) in a
-directory on your `PATH`. The binary doesn't require Dart.
+directory on your `PATH`. The binary doesn't require Dart. For other Dart
+platforms, such as Intel Macs, [install from pub.dev](#install-from-pubdev)
+or [compile from source](#compiling-a-binary).
 
 #### Install from pub.dev
 
@@ -30,10 +40,6 @@ install or update the [raygun_cli package](https://pub.dev/packages/raygun_cli):
 dart pub global activate raygun_cli
 ```
 
-Add the pub cache's `bin` directory to your `PATH`. By default this is
-`$HOME/.pub-cache/bin` on Linux and macOS or `%LOCALAPPDATA%\Pub\Cache\bin`
-on Windows.
-
 #### Install from source
 
 The committed lockfile requires Dart 3.13 or later in the 3.x series.
@@ -43,6 +49,14 @@ From the repository root, run:
 dart pub get --enforce-lockfile
 dart pub global activate -s path .
 ```
+
+#### Set the path for both Dart installation methods
+
+After `dart pub global activate` from pub.dev or source, add the pub cache's
+`bin` directory to your `PATH`. The default is `$HOME/.pub-cache/bin` on
+Linux and macOS or `%LOCALAPPDATA%\Pub\Cache\bin` on Windows. If you set
+`PUB_CACHE`, use the `bin` directory inside it instead. Open a new shell and
+run `raygun-cli --version`.
 
 #### Reproducible builds and dependency updates
 
@@ -119,8 +133,10 @@ a token part of the name.
 
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
-It also returns `1` if a response confirms a different application ID,
-deployment version, Flutter symbols file or version, or sourcemap file or URI.
+It also returns `1` if a response confirms a different deployment version,
+Flutter symbols file or version, or sourcemap file or URI. When the CLI knows
+the requested application ID, it rejects a different ID in the response.
+[Deployments by API key](#deployment-tracking) don't provide an ID to compare.
 Check Raygun before retrying because the server might have processed the write.
 
 File uploads time out after 15 minutes without progress. Each chunk the HTTP
@@ -323,7 +339,8 @@ raygun-cli proguard --app-id=APP_ID --version=1.2.3 --path=mapping.txt
 ```
 
 Use `--overwrite` to replace an existing mapping. Omit the flag or use
-`--no-overwrite` to keep the existing mapping. Neither flag takes a value.
+`--no-overwrite` to keep the existing mapping and fail a duplicate upload
+with exit `1`. Neither flag takes a value.
 The CLI reports success only when Raygun returns HTTP 200 with the JSON
 boolean `true`. Any other response causes the CLI to exit with `1`.
 
@@ -488,11 +505,15 @@ To use a configured target, omit both flags:
 raygun-cli deployments --version=1.2.3
 ```
 
-An explicit `--app-id` or `--api-key` overrides configured targets. If you
-provide neither, the CLI looks for `RAYGUN_API_KEY` first, then `RAYGUN_APP_ID`.
-This preserves existing pipelines even when the API key comes from `.env` and
-the ID comes from the environment. Blank values count as missing. Use `-v`
-before `deployments` to see the selected setting without printing its value.
+A nonblank `--app-id` or `--api-key` overrides configured targets. Otherwise,
+the CLI looks for `RAYGUN_API_KEY` first, then `RAYGUN_APP_ID`. A key from
+`.env` takes precedence over an ID from the environment. Use `-v` before
+`deployments` to see the selected setting without printing its value.
+
+**Blank flags don't disable fallback.** If the deployment key is missing,
+even `--api-key=` can send a deployment to the application configured for
+uploads. [Validate the intended target in CI](MIGRATION.md#keep-or-change-your-deployment-target)
+before running the command.
 
 Pass each target flag only once. Repeating a flag with a different value,
 including a blank, exits with `2` before any request. Identical repeats work.
@@ -500,8 +521,11 @@ The CLI also exits with `2` before logging or sending an application ID or
 deployment metadata that contains a token or API key. It checks credentials
 from the arguments, environment and `.env` file, including overridden values.
 
-On success, the CLI prints the deployment identifier and exits with `0`.
-If a request fails, the CLI doesn't retry with the other identifier.
+Both routes require Raygun to return a deployment identifier, a nonempty
+application ID and the requested version. With an application ID, the CLI also
+checks that the returned ID matches. With an API key, it doesn't look up the
+corresponding ID. On success, the CLI prints the deployment identifier and
+exits with `0`. If a request fails, it doesn't retry with the other identifier.
 
 | Result | Exit code | What to check |
 | --- | --- | --- |

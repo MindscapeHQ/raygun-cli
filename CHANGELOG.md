@@ -11,10 +11,18 @@ or Dart integrations.
 - All commands exit with `0` for success, help or version output, `1` for
   operation failures or unexpected errors, and `2` for invalid input or
   configuration. Partial bulk uploads exit with `1`.
+- If a deployment API key is missing or blank, the CLI can now use a configured
+  application ID instead of stopping. An empty `--api-key=` still allows this
+  fallback. [Check the target in CI](MIGRATION.md#keep-or-change-your-deployment-target).
 - Dart command methods `execute()` now return `Future<bool>` instead of
-  terminating the process. Invalid input throws `UsageException`. Callers of
-  `uploadProguardMapping()` and `uploadDsym()` must use `token:` instead of
-  `externalAccessToken:`.
+  terminating the process. Invalid input throws `UsageException`. Some
+  `run()` and source map upload calls that returned `false` now throw it too.
+  `sourcemapCommand.run()` returns `true` for help. See the [Dart migration
+  steps](MIGRATION.md#update-dart-integrations), including how to replace
+  `externalAccessToken:` with `token:` in native uploads.
+- Single-file and Flutter web uploads reject relative paths and FTP URLs in
+  `--uri`. ProGuard `--no-overwrite` now preserves existing mappings instead
+  of replacing them, so duplicate uploads fail.
 - The CLI rejects duplicate Raygun settings in `.env`, conflicting deployment
   targets, misplaced `--version` flags, unexpected positional arguments,
   incompatible `symbols` and `sourcemap` options, and the unused `--src` flag.
@@ -31,12 +39,13 @@ or Dart integrations.
 
 ### Uploads and error handling
 
-- Check that Raygun confirms the requested application, file, version or
-  script URI when the response includes those fields. Reject incomplete bulk
-  results and count failed files separately from individual errors.
+- Check returned files, versions and script URIs against the request. Compare
+  application IDs when the requested ID is known. Deployments by API key
+  require a nonempty application ID but don't look up the key's owner.
+- Reject incomplete bulk results and count failed files separately from errors.
 - Treat dSYM and Breakpad rejections as failures even on HTTP 200. Require
   `Status: Success`, a string `Message` and no duplicate JSON keys. ProGuard
-  requires JSON `true`, honors `--no-overwrite` and rejects flag values.
+  requires JSON `true` and rejects values on overwrite flags.
 - Validate HTTP(S) hosts, reject repeated bulk URLs and symbolic links in ZIP
   files, and accept absolute app URIs for single-file and Flutter uploads.
   Flutter base URIs now work with or without a trailing slash.
@@ -46,6 +55,8 @@ or Dart integrations.
 
 ### Credentials and configuration
 
+- If you used `--verbose` in 2.x, [review retained logs](MIGRATION.md#check-retained-logs-for-credentials)
+  and rotate any tokens or API keys that may have been exposed.
 - Reject authenticated redirects, malformed bearer tokens and unsafe URL
   identifiers. Check for credentials in deployment metadata and Breakpad
   paths, including credentials overridden by other configuration sources.
