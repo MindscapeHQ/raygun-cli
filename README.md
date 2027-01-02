@@ -3,44 +3,60 @@
 [![GitHub Release](https://img.shields.io/github/v/release/MindscapeHQ/raygun-cli)](https://github.com/MindscapeHQ/raygun-cli/releases)
 [![Pub Version](https://img.shields.io/pub/v/raygun_cli)](https://pub.dev/packages/raygun_cli)
 
-Command-line tool for [raygun.com](https://raygun.com).
+Upload source maps and debug symbols to [Raygun](https://raygun.com) and
+record deployments from your build pipeline.
+
+**Upgrading from 2.x?** Use the [3.0 migration guide](MIGRATION.md) to check
+saved verbose logs, deployment targets, native upload credentials, exit codes
+and Dart integrations.
 
 ### Install
 
-You can install this tool in different ways.
+Choose one installation method, then run `raygun-cli --version` to check
+which version your shell uses.
 
-**Install binary**
+#### Install a binary
 
-Pre-compiled binaries for Linux, MacOS and Windows are avaible for download
-in the [releases section](https://github.com/MindscapeHQ/raygun-cli/releases).
+Download the ZIP for your operating system and processor from
+[GitHub Releases](https://github.com/MindscapeHQ/raygun-cli/releases):
 
-_Installing through system package managers will be available in the future!_
+| Archive | Processor |
+| --- | --- |
+| `raygun-cli-linux.zip` | x86-64 |
+| `raygun-cli-macos.zip` | ARM64 (Apple silicon) |
+| `raygun-cli-windows.zip` | x86-64 |
 
-**Install from pub.dev**
+Extract the archive and put `raygun-cli` (`raygun-cli.exe` on Windows) in a
+directory on your `PATH`. The binary doesn't require Dart. For other Dart
+platforms, such as Intel Macs, [install from pub.dev](#install-from-pubdev)
+or [compile from source](#compiling-a-binary).
 
-To install from [pub.dev](https://pub.dev), Dart SDK setup is necessary.
+#### Install from pub.dev
 
-You can get the Dart SDK here: https://dart.dev/get-dart or as part of your Flutter SDK installation.
+With [Dart](https://dart.dev/get-dart) 3.11 or later in the 3.x series,
+install or update the [raygun_cli package](https://pub.dev/packages/raygun_cli):
 
-Note: `$HOME/.pub-cache/bin` must be in your path.
-
+```sh
+dart pub global activate raygun_cli
 ```
-dart pub global activate raygun_cli 
-```
 
-**Install from sources**
+#### Install from source
 
-Compile and install this tool with the following command:
+The committed lockfile requires Dart 3.13 or later in the 3.x series.
+From the repository root, run:
 
-```
+```sh
 dart pub get --enforce-lockfile
 dart pub global activate -s path .
 ```
 
-The committed `pubspec.lock` is part of the source build contract. It pins the
-exact dependency graph and package content hashes used by CI and release builds,
-so keep it committed and use `dart pub get --enforce-lockfile` when building
-from a checkout.
+#### Set the path for both Dart installation methods
+
+After `dart pub global activate` from pub.dev or source, add the pub cache's
+`bin` directory to your `PATH`. The default is `$HOME/.pub-cache/bin` on
+Linux and macOS or `%LOCALAPPDATA%\Pub\Cache\bin` on Windows. If you set
+`PUB_CACHE`, use the `bin` directory inside it instead. Open a new shell and
+run `raygun-cli --version`.
 
 #### Reproducible builds and dependency updates
 
@@ -74,31 +90,31 @@ above applies to this repository's development, CI, and release artifacts.
 
 ### Usage
 
-Call to `raygun-cli` with a command and arguments.
+Run `raygun-cli <command> <arguments>`. From a source checkout, substitute
+`dart run bin/raygun_cli.dart` for `raygun-cli`.
 
-```
-raygun-cli <command> <arguments>
-```
-
-Or use directly from sources:
-
-```
-dart bin/raygun_cli.dart <command> <arguments>
-```
+| Command | Purpose | Personal access token scope |
+| --- | --- | --- |
+| [`sourcemap`](#sourcemap-uploader) | Upload a single map, a Flutter web map or a ZIP with sources | `cr.source-maps:write` |
+| [`symbols`](#flutter-obfuscation-symbols) | Manage Flutter obfuscation symbols | `cr.flutter-symbols:read` for list, `cr.flutter-symbols:write` for upload and delete |
+| [`deployments`](#deployment-tracking) | Record a deployment by application ID or API key | `deployments:write` |
+| [`proguard`](#android-proguardr8) | Upload an Android ProGuard or R8 mapping | `cr.symbols:write` |
+| [`dsym`](#apple-dsym) | Upload a zipped Apple dSYM | `cr.symbols:write` |
+| [`breakpad`](#breakpad-and-pdb) | Upload a Breakpad file, portable PDB or Windows PDB | `cr.symbols:write` |
 
 #### Built-in help
 
-Using the `--help` argument will usually output a list of command-specifc arguments and their meanings.
+Use `--help` to list commands or see the options for a command. Help and
+version checks don't require credentials.
 
-Example:
-
-```
+```sh
+raygun-cli --help
 raygun-cli deployments --help
 ```
 
-#### Exit codes (next major release)
+#### Exit codes
 
-The unreleased exit-code contract applies to every command:
+Starting in 3.0, all commands use the same exit codes:
 
 | Code | Meaning | Examples |
 | --- | --- | --- |
@@ -117,8 +133,10 @@ a token part of the name.
 
 The CLI rejects HTTP redirects with exit code `1` instead of forwarding
 credentials or treating a different endpoint's response as confirmation.
-It also returns `1` if a response confirms a different application ID,
-deployment version, Flutter symbols file or version, or sourcemap file or URI.
+It also returns `1` if a response confirms a different deployment version,
+Flutter symbols file or version, or sourcemap file or URI. When the CLI knows
+the requested application ID, it rejects a different ID in the response.
+[Deployments by API key](#deployment-tracking) don't provide an ID to compare.
 Check Raygun before retrying because the server might have processed the write.
 
 File uploads time out after 15 minutes without progress. Each chunk the HTTP
@@ -146,21 +164,16 @@ If a value looks like an option, use `=` to pass it explicitly. For example,
 `--comment=--help` sets a deployment comment. `--comment --help` reports a
 missing value rather than treating the next option as the comment.
 
-This is a breaking change from 2.x, where sourcemap and symbols operation failures
-return `2`, and some validation failures in other commands return `1`. Scripts
-that distinguish `1` from `2` must adopt the new meanings when upgrading to the
-next major version. Scripts that treat any nonzero code as failure need no change.
-
-For Dart integrations, `execute()` now returns `Future<bool>` instead of exiting
-the process. Invalid input and missing configuration throw `UsageException`;
-operation failures return `false` or propagate an unexpected exception. The CLI
-entry point alone maps these outcomes to process exit codes.
+If your scripts distinguish `1` from `2`, [update their failure handling](MIGRATION.md#update-scripts-that-distinguish-failure-codes).
+If you embed the CLI in Dart, [await `execute()` and handle `UsageException`](MIGRATION.md#update-dart-integrations).
 
 #### Configuration parameters
 
-All commands require a [personal access token](https://app.raygun.com/user/tokens).
-Use the application ID for all commands. [Deployment tracking](#deployment-tracking)
-also supports the application API key as an alternative to the ID.
+For the examples below, set `RAYGUN_TOKEN` to a
+[personal access token](https://app.raygun.com/user/tokens) and set
+`RAYGUN_APP_ID` to your application ID. Replace `APP_ID` in examples that
+select an application explicitly. For [deployment tracking](#deployment-tracking),
+you can use the application API key instead of the ID.
 
 The CLI resolves each parameter in this order:
 
@@ -226,8 +239,8 @@ Where the arguments are:
   placeholders such as `https://<host>/app.js` are invalid.
 - `input-map` is the map file to upload.
 
-```
-raygun-cli sourcemap --input-map=path/to/map/index.js.map --uri=https://example.com/index.js --app-id=APP_ID --token=TOKEN
+```sh
+raygun-cli sourcemap --input-map=dist/index.js.map --uri=https://example.com/index.js
 ```
 
 The command can be used to upload any single sourcemap.
@@ -240,9 +253,7 @@ access token with the `cr.source-maps:write` scope.
 ```bash
 raygun-cli sourcemap bulk-upload \
   --path=dist/source-maps.zip \
-  --url-map=dist/urlmap.json \
-  --app-id=APP_ID \
-  --token=TOKEN
+  --url-map=dist/urlmap.json
 ```
 
 `--path` is the ZIP file to upload. `--url-map` is a JSON file containing an
@@ -275,11 +286,10 @@ applies: CLI argument > environment variable > `.env` file.
   If Raygun reports two errors for one file, the summary might read
   `Uploaded: 2; failed: 1; errors: 2`. If any error lacks a filename,
   `failed (named files)` counts only the files Raygun identified.
-- HTTP 200 can still contain partial failures. Under the
-  next-major exit-code contract, `0` means complete success; `1` means an
-  HTTP/network error, invalid response, or any partial failure; and `2` means
-  invalid input or configuration. To confirm success, Raygun must report each
-  ZIP filename exactly once, with no failures. Raygun doesn't roll back
+- HTTP 200 can still contain partial failures. The CLI exits with `0` only
+  if Raygun reports each ZIP filename exactly once, with no failures. It exits
+  with `1` for partial failures, HTTP or network errors, or invalid responses,
+  and `2` for invalid input or configuration. Raygun doesn't roll back
   successful uploads when other files fail.
 
 Use `raygun-cli sourcemap bulk-upload --help` for usage. Bulk upload does not
@@ -289,25 +299,23 @@ had no effect. The CLI doesn't automatically retry or split archives.
 
 ##### Flutter Sourcemaps
 
-To upload Flutter web sourcemaps to [raygun.com](https://raygun.com), navigate to your project root and run the `sourcemap` command and set the `platform` argument (or `-p`) to `flutter`.
-
-The `input-map` argument is optional for Flutter web projects. 
-`raygun-cli` will try to find the `main.dart.js.map` file in `build/web/main.dart.js.map` automatically.
+From your Flutter project root, use `--platform=flutter` or `-p flutter`.
+The CLI reads `build/web/main.dart.js.map` unless you specify `--input-map`.
 
 Choose one: `--uri` for the full script URI or the Flutter-only `--base-uri`
 for the directory that contains `main.dart.js`. For example, `--base-uri=https://example.com/web`
 and `--base-uri=https://example.com/web/` both select
 `https://example.com/web/main.dart.js`.
 
-```
-raygun-cli sourcemap -p flutter --uri=https://example.com/main.dart.js --app-id=APP_ID --token=TOKEN
+```sh
+raygun-cli sourcemap -p flutter --base-uri=https://example.com/web/
 ```
 
 ##### NodeJS Sourcemaps
 
 _Not available yet!_
 
-#### Native symbol uploads (next major release)
+#### Native symbol uploads
 
 `proguard` and `dsym` now use Raygun API v3. To migrate from 2.x:
 
@@ -331,7 +339,8 @@ raygun-cli proguard --app-id=APP_ID --version=1.2.3 --path=mapping.txt
 ```
 
 Use `--overwrite` to replace an existing mapping. Omit the flag or use
-`--no-overwrite` to keep the existing mapping. Neither flag takes a value.
+`--no-overwrite` to keep the existing mapping and fail a duplicate upload
+with exit `1`. Neither flag takes a value.
 The CLI reports success only when Raygun returns HTTP 200 with the JSON
 boolean `true`. Any other response causes the CLI to exit with `1`.
 
@@ -415,7 +424,7 @@ network connection. The CLI doesn't retry the upload automatically.
 
 #### Flutter obfuscation symbols
 
-Manages obfuscation symbols to [raygun.com](https://raygun.com).
+Manage Flutter obfuscation symbols in Raygun.
 
 ```
 raygun-cli symbols <subcommand> <arguments>
@@ -436,16 +445,16 @@ Upload a symbols file.
 
 Provide the path to the symbols file (e.g. `app.android-arm64.symbols`), as well as the application version (e.g. `1.0.0`).
 
-```
-raygun-cli symbols upload --path=<path to symbols file> --version=<app version> --app-id=APP_ID --token=TOKEN
+```sh
+raygun-cli symbols upload --path=app.android-arm64.symbols --version=1.0.0
 ```
 
 **List subcommand**
 
-List the uploaded symbols file.
+List the uploaded symbols files.
 
-```
-raygun-cli symbols list --app-id=APP_ID --token=TOKEN
+```sh
+raygun-cli symbols list
 ```
 
 Example output:
@@ -468,12 +477,11 @@ App Version: 0.0.1
 
 **Delete subcommand**
 
-Delete an uploaded symbols file.
+Run `raygun-cli symbols list` and replace `SYMBOL_ID` with the identifier of
+the file you want to delete.
 
-Provide the identifier (`id`) of the symbols file (e.g. `--id=2c7a3u3`). You can obtain the identifier with the `list` subcommand.
-
-```
-raygun-cli symbols delete --id=<id> --app-id=APP_ID --token=TOKEN
+```sh
+raygun-cli symbols delete --id=SYMBOL_ID
 ```
 
 #### Deployment tracking
@@ -497,11 +505,15 @@ To use a configured target, omit both flags:
 raygun-cli deployments --version=1.2.3
 ```
 
-An explicit `--app-id` or `--api-key` overrides configured targets. If you
-provide neither, the CLI looks for `RAYGUN_API_KEY` first, then `RAYGUN_APP_ID`.
-This preserves existing pipelines even when the API key comes from `.env` and
-the ID comes from the environment. Blank values count as missing. Use `-v`
-before `deployments` to see the selected setting without printing its value.
+A nonblank `--app-id` or `--api-key` overrides configured targets. Otherwise,
+the CLI looks for `RAYGUN_API_KEY` first, then `RAYGUN_APP_ID`. A key from
+`.env` takes precedence over an ID from the environment. Use `-v` before
+`deployments` to see the selected setting without printing its value.
+
+**Blank flags don't disable fallback.** If the deployment key is missing,
+even `--api-key=` can send a deployment to the application configured for
+uploads. [Validate the intended target in CI](MIGRATION.md#keep-or-change-your-deployment-target)
+before running the command.
 
 Pass each target flag only once. Repeating a flag with a different value,
 including a blank, exits with `2` before any request. Identical repeats work.
@@ -509,8 +521,11 @@ The CLI also exits with `2` before logging or sending an application ID or
 deployment metadata that contains a token or API key. It checks credentials
 from the arguments, environment and `.env` file, including overridden values.
 
-On success, the CLI prints the deployment identifier and exits with `0`.
-If a request fails, the CLI doesn't retry with the other identifier.
+Both routes require Raygun to return a deployment identifier, a nonempty
+application ID and the requested version. With an application ID, the CLI also
+checks that the returned ID matches. With an API key, it doesn't look up the
+corresponding ID. On success, the CLI prints the deployment identifier and
+exits with `0`. If a request fails, it doesn't retry with the other identifier.
 
 | Result | Exit code | What to check |
 | --- | --- | --- |
@@ -563,10 +578,11 @@ the version printed by the test to find the record in Raygun.
 
 ### Compiling a binary
 
-Compile a self-contained exec:
+From the repository root, compile a standalone executable for the host platform:
 
-```
+```sh
+dart pub get --enforce-lockfile
 dart compile exe bin/raygun_cli.dart -o raygun-cli
 ```
 
-Note: The binary is compiled for the architecture and host system. To compile for macOS and Windows we must setup CI VMs. See: https://dart.dev/tools/dart-compile#known-limitations
+CI builds the Linux, macOS and Windows binaries on their respective platforms.
